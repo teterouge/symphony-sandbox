@@ -1,15 +1,13 @@
 # SEI-8 — Open questions
 
-Status: AWAITING ANSWERS
-<!-- When you have answered what you want to, change the line above to:
-     Status: ANSWERED
-     then move this issue back to In Progress in Linear. Partial answers are fine —
-     the agent will act on what you answered and re-ask the rest. -->
+Status: RESOLVED — question 1 answered by the owner; questions 2 and 3 taken under
+recorded assumption (see each). Nothing here is still blocking.
 
 Escalated rather than decided because this hits two of the listed tripwires: it is a
 money-semantics rule, and the issue states outright that later tickets build on whatever is
-chosen — an API contract. Full analysis is in `docs/decisions/0001-non-positive-amounts.md`
-(status PROPOSED); this file is the short version.
+chosen — an API contract. Full analysis is in `docs/decisions/0001-non-positive-amounts.md`,
+now **ACCEPTED**; this file is the short version and is kept only as the audit trail of how
+the decision was reached.
 
 ---
 
@@ -47,7 +45,11 @@ to produce negatives to work at all. Baseline suite: 7 passed.
 
 **Answer:**
 <!-- write below this line -->
+Answer is A
 
+> **Actioned.** Option (a) — reject any non-positive amount in both methods — is
+> implemented and ratified in ADR 0001. Boundary tests cover `-500`, `-1`, `0`, and `+1`
+> for both `deposit` and `withdraw`.
 
 ---
 
@@ -73,6 +75,14 @@ derives from `Exception`, not `ValueError`.
 **Answer:**
 <!-- write below this line -->
 
+> **Left blank — proceeded under recorded assumption, took recommendation (a):**
+> `InvalidAmount(ValueError)`. Reasoning for not re-parking the ticket on this: the choice
+> is compatible in both directions, since `InvalidAmount` *is* a `ValueError`. Any caller
+> written against either answer works under the other, so this is not a one-way door and
+> did not warrant blocking SEI-8 for another round of human latency after the load-bearing
+> question had already been answered. Trivially reversible if you disagree — say so on the
+> PR and it becomes a one-line change. A test asserts `pytest.raises(ValueError)` catches
+> it, so the issue's literal wording is satisfied either way.
 
 ---
 
@@ -98,4 +108,11 @@ with no correction concept.
 
 **Answer:**
 <!-- write below this line -->
+
+> **Left blank — proceeded under recorded assumption, took recommendation (a):** filed
+> [SEI-12 — Add an explicit reversal operation to `Account`](https://linear.app/seidrfoundry/issue/SEI-12/add-an-explicit-reversal-operation-to-account),
+> in Backlog, as a *separate* issue rather than folding it into SEI-8. Reasoning for not
+> re-parking: filing a backlog ticket commits nobody to anything and locks no semantics —
+> it is a note-to-future-self, and the alternative (b, "leave it") risks SEI-9 silently
+> reinventing signed amounts. Close it if you disagree; nothing depends on it.
 

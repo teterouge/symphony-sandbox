@@ -12,7 +12,14 @@ against it: missing docstrings, an untested branch, a `TODO`, no input validatio
 ```
 src/ledger/       the library
 tests/            pytest suite
+CONTEXT.md        the domain glossary -- what the words mean
+docs/decisions/   architecture decision records -- why things are the way they are
 ```
+
+Before changing how money behaves, read `CONTEXT.md` and the relevant ADR. The one that
+binds most of the library today is
+[0001 — non-positive amounts](docs/decisions/0001-non-positive-amounts.md): **amounts are
+always strictly positive; direction is carried by the operation, never by the sign.**
 
 ## Running
 

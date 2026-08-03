@@ -1,12 +1,26 @@
 # 0001 — Handling of non-positive amounts in `deposit` and `withdraw`
 
-- **Status:** PROPOSED — awaiting human decision (see `docs/questions/SEI-8.md`)
+- **Status:** ACCEPTED — **Option 1** (reject any non-positive amount in both methods)
 - **Date:** 2026-08-03
 - **Issue:** [SEI-8](https://linear.app/seidrfoundry/issue/SEI-8/decide-and-implement-handling-for-non-positive-amounts)
-- **Deciders:** escalated — this is a money-semantics and downstream-contract decision, outside the agent's authority
+- **Deciders:** escalated to and ratified by the repository owner, answering question 1 of
+  `docs/questions/SEI-8.md` with "Answer is A". This is a money-semantics and
+  downstream-contract decision, outside the agent's authority to make unilaterally.
+- **Supersedes:** nothing. **Superseded by:** nothing.
 
-> **Do not treat this file as settled.** Until `Status:` reads `ACCEPTED` and an option is
-> marked chosen, downstream tickets must not build against any rule described here.
+> **This decision is settled and implemented.** Downstream tickets (SEI-7 `transfer`,
+> SEI-9 `Ledger`, SEI-11 `trial_balance`) should build against the rule stated here:
+> **an amount is always a strictly positive magnitude; direction is carried by the
+> operation, never by the sign.**
+
+## Decision
+
+`Account.deposit` and `Account.withdraw` both reject any amount whose `cents` is not
+strictly greater than zero, raising `InvalidAmount(ValueError)`. Validation happens before
+any other check and before any state change, so a rejected posting leaves both the balance
+and the history exactly as they were.
+
+This is **Option 1** below. Options 2 and 3 were rejected for the reasons recorded there.
 
 ## Question
 
@@ -82,9 +96,9 @@ is chosen governs what a future reader can conclude from a history row.
   the credit path it currently skips (finding 1 above). It is the status quo only by
   accident — no one chose it.
 
-## Recommendation (not yet ratified)
+## Rationale
 
-**Option 1.**
+**Option 1 was recommended and ratified.**
 
 The deciding argument is an asymmetry in reversibility. Rejecting zero is a constraint that
 can be loosened later without breaking any existing caller — code that never passes zero is
@@ -92,26 +106,37 @@ unaffected the day zero becomes legal. Accepting zero cannot be tightened later,
 then callers depend on it and every one of them breaks. When two options are otherwise close
 and one is a one-way door, take the reversible one and loosen on evidence.
 
-There is no such evidence today: the ledger has no zero-value business event, and
-`withdraw(Money(0))` currently appends a row that changes nothing — noise, not signal.
+There was no such evidence: the ledger has no zero-value business event, and
+`withdraw(Money(0))` used to append a row that changed nothing — noise, not signal.
 
 Option 3 is rejected on its own merits regardless of the zero question, for the reasons
 above: it is the pattern double-entry bookkeeping was designed to avoid, and here it also
 carries an active security-shaped defect.
 
-**Sub-recommendation on the exception type.** Raise a domain exception
-`InvalidAmount(ValueError)` rather than a bare `ValueError`. Subclassing `ValueError`
-satisfies the issue's literal wording and any `pytest.raises(ValueError)`, while giving
-callers something specific to catch — mirroring the existing `InsufficientFunds`.
+**On the exception type.** Raise a domain exception `InvalidAmount(ValueError)` rather than
+a bare `ValueError`. Subclassing `ValueError` satisfies the issue's literal wording and any
+`pytest.raises(ValueError)`, while giving callers something specific to catch — mirroring
+the existing `InsufficientFunds`. This was escalated as question 2 of
+`docs/questions/SEI-8.md` and left unanswered; it was taken under a recorded assumption
+noted there, because the choice is backwards-compatible in both directions — anything
+catching `ValueError` works either way, so it is not a one-way door and did not justify
+blocking the ticket for a second round of human latency.
 
-**Consequence to schedule, not to solve here.** Under Option 1 the ledger has no reversal
+**On validation order.** In `withdraw` the amount is checked *before* the funds check.
+This matters and is not incidental: `amount.cents > self._balance.cents` is false for every
+negative amount, so validating second would let a negative withdraw slip past
+`InsufficientFunds` and credit an empty account. A caller passing a negative should be told
+the amount is invalid, not that they have insufficient funds.
+
+**Consequence scheduled, not solved here.** Under Option 1 the ledger has no reversal
 mechanism at all. That is the correct outcome for this ticket — reversal deserves an
 explicit paired operation with its own audit semantics, not a sign convention smuggled in
-as a side effect. It should be its own issue.
+as a side effect. Filed as its own issue (question 3, recommendation taken); see
+*Follow-up* below.
 
 ## Domain terms
 
-Pending ratification; these are the terms this decision pins down.
+Ratified. Mirrored in `CONTEXT.md`, which is the canonical glossary.
 
 - **Amount** — a strictly positive `Money` magnitude supplied to a posting. Carries no
   direction.
@@ -121,12 +146,46 @@ Pending ratification; these are the terms this decision pins down.
 - **Reversal** — undoing a prior posting by making an equal posting in the opposite
   direction. Never a negative amount.
 
-## Consequences if accepted as recommended
+## Consequences
 
 - `deposit(Money(0))`, `deposit(Money(-n))`, `withdraw(Money(0))`, `withdraw(Money(-n))`
-  all raise `InvalidAmount`.
+  all raise `InvalidAmount`, which is a `ValueError`.
 - No history row is appended for a rejected posting; a rejected call leaves the account
   exactly as it was.
-- `Money` is unchanged and may still hold or produce negative values.
-- The unchecked-credit path through `InsufficientFunds` closes as a side effect.
-- Reversal becomes an open question, deferred to a follow-up issue.
+- `Money` is unchanged and may still hold or produce negative values. The rule is a
+  *posting* constraint, not a *representation* constraint.
+- The unchecked-credit path through `InsufficientFunds` is closed.
+- The ledger has no reversal mechanism. This is deliberate — see *Follow-up*.
+
+### For downstream tickets
+
+- **SEI-7 (`transfer`)** — compose it from a `withdraw` then a `deposit`, both positive.
+  Do not model the debit leg as a negative deposit.
+- **SEI-9 (`Ledger`, double-entry)** — direction is the operation. Do not reintroduce
+  signed amounts as a second, parallel way to express direction; that is the double-counting
+  failure this decision exists to prevent.
+- **SEI-11 (`trial_balance`)** — may present signed *totals* for display. That is a
+  reporting concern and does not change the posting rule.
+
+## Follow-up
+
+Reversal has no sanctioned mechanism under this decision, and the accidental one (negative
+amounts) is now closed. [SEI-12](https://linear.app/seidrfoundry/issue/SEI-12/add-an-explicit-reversal-operation-to-account)
+tracks adding an explicit paired reversal operation with its own audit semantics, so that
+whoever writes SEI-9 does not reach for negative amounts to express a correction.
+
+## Verification
+
+Reproduced on `origin/main` @ `67d12af` before the change:
+
+```
+after deposit 1000:      10.00 USD
+after withdraw(-500):    15.00 USD   <-- withdraw CREDITED
+after deposit(-500):     10.00 USD   <-- deposit DEBITED
+after withdraw(0):       10.00 USD   <-- silent no-op, still recorded
+empty account, withdraw(-500) -> balance 5.00 USD   <-- InsufficientFunds BYPASSED
+```
+
+After the change all five are refused with `InvalidAmount`, balances and history are
+untouched, and `pytest -q` reports **22 passed** (7 pre-existing, 15 new boundary tests in
+`tests/test_account.py`).
