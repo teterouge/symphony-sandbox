@@ -1,10 +1,11 @@
 # SEI-11 — Open questions
 
-Status: AWAITING ANSWERS
-<!-- TO ANSWER: write under any **Answer:** below, then move this issue to
-     In Progress in Linear. That move is the only signal needed — you do not
-     have to edit this line. Partial answers are fine: the agent acts on what
-     you answered and re-parks for the rest. -->
+Status: ANSWERED — question 1 settled by the human, 2026-08-03.
+
+**Verdict: (c), the `TrialBalance` object, with (d) as a sanctioned fallback.**
+Recorded onto the implementation ticket SEI-9 (`Add a Ledger aggregate
+enforcing double-entry across accounts`), which is where `trial_balance()` gets
+built. Nothing further is owed on SEI-11.
 
 ## 1. What shape should `Ledger.trial_balance()` return?
 
@@ -65,3 +66,28 @@ the prototype adds no tests and touches no production module.
 
 **Answer:**
 <!-- write below this line -->
+C with D as honest fallback
+
+---
+
+**How this was read (agent, 2026-08-03).** Taken as: build (c), the
+`TrialBalance` object, as the contract. (d) is not a second decision to make
+later — it is permission to land shape (b)'s ordered rows first if the object's
+machinery is not yet earning its keep, on the standing condition that the public
+return type ends up as (c). Because (c) is a strict superset of (b), that path
+is additive rather than breaking.
+
+Binding on the implementer (SEI-9):
+
+- `Ledger.trial_balance()` returns a `TrialBalance` object, not a `dict` and not
+  a bare `list`.
+- It carries `.rows` (ordered by account classification, **not** posting order),
+  `.total_debits`, `.total_credits`, `.is_balanced`, `__getitem__`, `__str__`.
+- `__str__` states the out-of-balance condition without being asked — that alarm
+  is the point of the shape and must not become opt-in.
+- Rows carry the account kind; posting order is never the report order.
+
+Reference implementation to lift from: `src/ledger/_prototype_trial_balance/shapes.py`
+on branch `research/trial-balance-shape` (`TrialBalance`, shape 3). That module is
+pure and I/O-free precisely so it can be lifted largely as-is; `book.py` and
+`tui.py` are throwaway scaffolding and stay on this branch.
