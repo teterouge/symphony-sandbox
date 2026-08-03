@@ -1,0 +1,230 @@
+"""The double-entry `Ledger` aggregate.
+
+Design decisions are recorded in ``.build-pipeline/subphase-p1s1.md`` and are
+settled, not re-openable here. In short:
+
+* An entry is a memo plus two or more unsigned, directed postings
+  (``docs/decisions/0001-non-positive-amounts.md``: an amount is always a
+  strictly positive magnitude, direction is carried by the operation).
+* An account's classification (``AccountKind``) is supplied at
+  ``open_account`` time and owned by the ``Ledger``, not by ``Account``.
+* ``Ledger`` does not store ``Account`` instances -- it keeps its own
+  ``LedgerAccount`` records with a *signed* balance, because crediting an
+  equity or liability account from zero is normal double-entry behaviour
+  that ``Account.withdraw``'s ``InsufficientFunds`` guard would wrongly
+  refuse. ``Account`` is not imported.
+* ``post()`` validates the entire entry before mutating any state, so a
+  rejected entry leaves every balance and every history byte-identical.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from enum import Enum
+
+# `InvalidAmount` is imported from `.account`, not the `Account` class. This
+# is the one deliberate exception to "ledger.py does not import account.py":
+# importing the exception type keeps "invalid amount" a single meaning across
+# the package without touching `Account`'s behaviour or importing `Account`
+# itself. The positive-amount check below is otherwise defined locally.
+from .account import InvalidAmount
+from .money import Money
+from .trial_balance import TrialBalance, TrialBalanceRow
+
+
+class AccountKind(Enum):
+    """An account's classification in the chart of accounts.
+
+    Declared in report order -- asset, liability, equity, income, expense.
+    ``Ledger.trial_balance()`` derives row order from this declaration order
+    directly (via ``enumerate``), so report order cannot drift from the enum.
+    """
+
+    ASSET = "asset"
+    LIABILITY = "liability"
+    EQUITY = "equity"
+    INCOME = "income"
+    EXPENSE = "expense"
+
+
+class Direction(Enum):
+    DEBIT = "debit"
+    CREDIT = "credit"
+
+
+@dataclass(frozen=True)
+class Posting:
+    account: str
+    direction: Direction
+    amount: Money
+
+
+@dataclass(frozen=True)
+class JournalEntry:
+    memo: str
+    postings: tuple[Posting, ...]
+
+
+class UnbalancedEntry(ValueError):
+    """A journal entry's total debits and total credits do not agree.
+
+    Also raised for an entry with fewer than two postings: a single posting
+    cannot balance against anything, so it is unbalanced by construction.
+    """
+
+
+class UnknownAccount(ValueError):
+    """A posting names an account that has not been opened on this ledger."""
+
+
+class DuplicateAccount(ValueError):
+    """``open_account`` was called with a name that is already open."""
+
+
+class LedgerAccount:
+    """One account within a `Ledger`'s chart of accounts.
+
+    Unlike `Account`, the balance is signed in cents -- positive is a debit
+    balance -- and nothing here enforces non-negativity: crediting an equity
+    account from a zero balance is a normal double-entry operation, not an
+    overdraft. History is append-only, mirroring `Account.history()`.
+    """
+
+    def __init__(self, name: str, kind: AccountKind, currency: str) -> None:
+        self._name = name
+        self._kind = kind
+        self._currency = currency
+        self._balance = Money(0, currency)
+        self._history: list[tuple[Direction, Money]] = []
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @property
+    def kind(self) -> AccountKind:
+        return self._kind
+
+    @property
+    def currency(self) -> str:
+        return self._currency
+
+    @property
+    def balance(self) -> Money:
+        return self._balance
+
+    def history(self) -> list[tuple[Direction, Money]]:
+        return list(self._history)
+
+    def _apply(self, direction: Direction, amount: Money) -> None:
+        """Apply one already-validated posting. Not part of the public API --
+        callers go through `Ledger.post()`, which validates the whole entry
+        first so this never runs on a partially-valid entry."""
+        signed = amount if direction is Direction.DEBIT else Money(-amount.cents, amount.currency)
+        self._balance = self._balance + signed
+        self._history.append((direction, amount))
+
+
+class Ledger:
+    """A chart of accounts plus a journal, enforcing double-entry balance."""
+
+    def __init__(self, currency: str = "USD") -> None:
+        self.currency = currency
+        self._accounts: dict[str, LedgerAccount] = {}
+
+    def open_account(self, name: str, kind: AccountKind) -> LedgerAccount:
+        """Open a new named account with the given classification.
+
+        Raises:
+            ValueError: if `name` is not a non-empty string.
+            TypeError: if `kind` is not an `AccountKind` member -- this is
+                what makes a typo like `open_account("Cash", "asset")` fail
+                loudly here instead of silently mis-sorting (or crashing
+                with a bare `KeyError`) later, in `trial_balance()`.
+            DuplicateAccount: if `name` is already open on this ledger.
+        """
+        if not isinstance(name, str) or not name:
+            raise ValueError(f"account name must be a non-empty string, got {name!r}")
+        if not isinstance(kind, AccountKind):
+            raise TypeError(f"kind must be an AccountKind, got {kind!r}")
+        if name in self._accounts:
+            raise DuplicateAccount(f"account already open: {name!r}")
+        account = LedgerAccount(name, kind, self.currency)
+        self._accounts[name] = account
+        return account
+
+    def accounts(self) -> list[LedgerAccount]:
+        return list(self._accounts.values())
+
+    def post(self, memo: str, postings: Sequence[Posting]) -> JournalEntry:
+        """Post a balanced journal entry.
+
+        Validates the entire entry before mutating anything, in this order:
+        at least two postings; every amount strictly positive; every named
+        account already open; every currency matches the ledger's; total
+        debits equal total credits. Only after all five pass does it apply
+        the postings, so a rejected entry leaves every balance and every
+        history byte-identical to before the call.
+
+        Raises:
+            UnbalancedEntry: fewer than two postings, or debits != credits.
+            InvalidAmount: any posting's amount is not strictly positive.
+            UnknownAccount: any posting names an account that is not open.
+            ValueError: any posting's currency does not match the ledger's.
+        """
+        postings = tuple(postings)
+
+        if len(postings) < 2:
+            raise UnbalancedEntry("a journal entry needs at least two postings")
+
+        for posting in postings:
+            if posting.amount.cents <= 0:
+                raise InvalidAmount(
+                    f"posting to {posting.account!r} requires a positive amount, "
+                    f"got {posting.amount}"
+                )
+
+        for posting in postings:
+            if posting.account not in self._accounts:
+                raise UnknownAccount(posting.account)
+
+        for posting in postings:
+            if posting.amount.currency != self.currency:
+                raise ValueError(
+                    f"currency mismatch: posting to {posting.account!r} is "
+                    f"{posting.amount.currency}, ledger is {self.currency}"
+                )
+
+        total_debits = sum(
+            (p.amount.cents for p in postings if p.direction is Direction.DEBIT), 0
+        )
+        total_credits = sum(
+            (p.amount.cents for p in postings if p.direction is Direction.CREDIT), 0
+        )
+        if total_debits != total_credits:
+            raise UnbalancedEntry(
+                f"entry does not balance: {total_debits} debits vs {total_credits} credits"
+            )
+
+        for posting in postings:
+            self._accounts[posting.account]._apply(posting.direction, posting.amount)
+
+        return JournalEntry(memo=memo, postings=postings)
+
+    def trial_balance(self) -> TrialBalance:
+        """Return a point-in-time `TrialBalance`, ordered by classification."""
+        kind_order = {kind: index for index, kind in enumerate(AccountKind)}
+        ordered = sorted(
+            self._accounts.values(), key=lambda a: (kind_order[a.kind], a.name)
+        )
+        rows = tuple(
+            TrialBalanceRow(
+                account=a.name,
+                kind=a.kind.value,
+                debit=Money(max(a.balance.cents, 0), a.currency),
+                credit=Money(max(-a.balance.cents, 0), a.currency),
+            )
+            for a in ordered
+        )
+        return TrialBalance(rows=rows, currency=self.currency)
