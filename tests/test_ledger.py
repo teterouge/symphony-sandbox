@@ -11,6 +11,7 @@ from ledger import (
     Direction,
     DuplicateAccount,
     Ledger,
+    LedgerAccount,
     JournalEntry,
     Money,
     Posting,
@@ -846,3 +847,176 @@ def test_zero_postings_rejected():
     cash = _account(book, "Cash")
     assert cash.balance == Money(0)
     assert cash.history() == []
+
+
+class _HostileAccountKey(str):
+    """A `str` subclass whose `__eq__` answers differently on different
+    calls -- used by `test_hostile_account_subclass_rejected_before_
+    mutating_state` below to prove WARNING 2 (auditor-directed, cycle 6) is
+    closed at the root. `type(x) is str` rejects it outright; without that
+    guard, this key can answer "found" for `post()`'s own
+    membership/lookup checks and then "not found" once the apply loop
+    reaches it, clearing every check above and then raising a bare
+    `KeyError` mid-loop."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__()
+        self._calls = 0
+
+    def __eq__(self, other):
+        self._calls += 1
+        return self._calls <= 2
+
+    def __hash__(self):
+        return hash(str.__str__(self))
+
+
+def test_hostile_account_subclass_rejected_before_mutating_state():
+    """WARNING 2 (auditor-directed, cycle 6): reproduced before this fix --
+    a hostile `str` subclass posted to `Owner's Equity` answers `True` to
+    the membership check and the currency-lookup check (both of which run
+    before the apply loop), then `False` the third time it is compared,
+    which is inside the apply loop, raising a bare `KeyError` there. With
+    `Cash`'s genuinely valid first leg already applied by that point, this
+    left `Cash` at +150 with one history row and `Owner's Equity` untouched
+    -- verified by direct reproduction against the unfixed code. `post()`
+    now checks `type(posting.account) is str` before any of those lookups
+    run, which rejects the hostile subclass before anything is mutated."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    hostile_account = _HostileAccountKey("Owner's Equity")
+    assert type(hostile_account) is not str
+    assert isinstance(hostile_account, str)
+
+    with pytest.raises(TypeError):
+        book.post(
+            "hostile str-subclass account, second leg",
+            [
+                Posting("Cash", Direction.DEBIT, Money(150)),
+                Posting(hostile_account, Direction.CREDIT, Money(150)),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_open_account_returns_the_opened_account():
+    """W3-1 (evidence gap, auditor-directed cycle 6): `open_account`'s
+    documented `-> LedgerAccount` return is otherwise undefended -- every
+    other test discards the return value and looks the account up again via
+    `book.accounts()`, so a mutant that returns `None` (or anything else)
+    instead of the opened account survives the suite untouched."""
+    book = Ledger()
+
+    cash = book.open_account("Cash", AccountKind.ASSET)
+
+    assert isinstance(cash, LedgerAccount)
+    assert cash is _account(book, "Cash")
+    assert cash.name == "Cash"
+    assert cash.kind == AccountKind.ASSET
+    assert cash.currency == "USD"
+    assert cash.balance == Money(0)
+
+
+def test_journal_entry_postings_is_a_tuple():
+    """W3-2 (evidence gap, auditor-directed cycle 6): matches the sibling
+    pin `test_trial_balance_rows_is_a_tuple` in test_trial_balance.py --
+    `JournalEntry.postings` stays a `tuple`, not whatever mutable sequence
+    the caller happened to pass in, so a mutant that drops `post()`'s own
+    `postings = tuple(postings)` conversion and stores the caller's `list`
+    as-is survives the suite untouched."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    entry = book.post(
+        "seed",
+        [
+            Posting("Cash", Direction.DEBIT, Money(1_000)),
+            Posting("Owner's Equity", Direction.CREDIT, Money(1_000)),
+        ],
+    )
+
+    assert isinstance(entry.postings, tuple)
+    assert not isinstance(entry.postings, list)
+
+
+def test_non_default_currency_ledger_end_to_end():
+    """W3-3 (evidence gap, auditor-directed cycle 6): every other test in
+    this suite uses the default `Ledger()` (USD), so `trial_balance()`
+    hardcoding the literal `"USD"` into its returned `TrialBalance`'s
+    `currency` -- instead of reading `self.currency` -- survives the suite
+    with zero non-USD coverage anywhere in it. Opens accounts, posts a
+    balanced entry, and reads the trial balance on a EUR ledger end to
+    end."""
+    book = Ledger(currency="EUR")
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    entry = book.post(
+        "owner investment",
+        [
+            Posting("Cash", Direction.DEBIT, Money(10_000, "EUR")),
+            Posting("Owner's Equity", Direction.CREDIT, Money(10_000, "EUR")),
+        ],
+    )
+
+    assert entry.postings[0].amount.currency == "EUR"
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.currency == "EUR"
+    assert cash.balance == Money(10_000, "EUR")
+    assert equity.balance == Money(-10_000, "EUR")
+
+    tb = book.trial_balance()
+    assert tb.currency == "EUR"
+    assert tb.total_debits == Money(10_000, "EUR")
+    assert tb.total_credits == Money(10_000, "EUR")
+    assert tb.is_balanced
+    assert tb["Cash"] == Money(10_000, "EUR")
+
+
+def test_invalid_amount_message_does_not_overflow_at_extreme_magnitude():
+    """W3-4 (evidence gap, auditor-directed cycle 6): a previous cycle fixed
+    `InvalidAmount`'s message construction in `post()`'s positive-amount
+    check, which used to format the offending amount via `Money.__str__`
+    (`f"...{posting.amount}"`, itself `f"{cents / 100:.2f} ..."`) --
+    dividing an extreme-magnitude `cents` by 100 as a `float` can itself
+    raise `OverflowError`, masking the `InvalidAmount` this check exists to
+    raise in the first place. The fix formats `.cents` and `.currency`
+    directly instead, never dividing. This magnitude is chosen to overflow
+    `int.__truediv__`'s float conversion (verified in this interpreter:
+    `10**400 / 100` raises `OverflowError`), so this test dies if the fix
+    is reverted to formatting via `Money.__str__`."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    huge_negative = -(10**400)
+    with pytest.raises(OverflowError):
+        huge_negative / 100  # sanity: division alone overflows, per the docstring
+
+    with pytest.raises(InvalidAmount):
+        book.post(
+            "extreme magnitude non-positive amount",
+            [
+                Posting("Cash", Direction.DEBIT, Money(huge_negative)),
+                Posting("Owner's Equity", Direction.CREDIT, Money(huge_negative)),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []

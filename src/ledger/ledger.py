@@ -158,16 +158,26 @@ class LedgerAccount:
         with the unary `-` applied to a value `post()` has already
         guaranteed is identically `int` (`int.__neg__` cannot be
         overridden by anything of exact type `int`), and the new balance
-        is a fresh `Money` built from `int`s this method controls, not
-        from `self._balance + amount`. That last construction --
+        is a fresh `Money` built from `int`s this method controls, via
         `Money(self._balance.cents + signed, self._balance.currency)`
-        instead of `self._balance + amount` -- is deliberate defence-in-
-        depth, not a load-bearing guard: given `post()`'s validation above,
-        an `int`-only signed delta is already sufficient on its own, so a
-        mutant that reverts this method to build the new balance via
-        `self._balance + amount` survives the suite BY DESIGN, unreachable
-        by construction once `post()`'s guard is exact -- the same status
-        as the documented-unreachable `else` branch immediately below.
+        rather than `Money.__add__`. That choice of construction is
+        deliberate defence-in-depth against a caller-controlled
+        `Money.__radd__`/`__add__`, not a load-bearing guard on its own --
+        what actually matters is that the delta added is *signed*, not
+        which addition operator computes it. A mutant that reverts this
+        line to `self._balance + amount` -- adding the UNSIGNED `amount`
+        instead of the signed delta -- is NOT equivalent: every credit
+        would then add instead of subtract, and this is KILLED by the
+        suite (4 tests fail). The narrower mutant that genuinely is
+        equivalent, and does survive the suite BY DESIGN, keeps the signed
+        delta but routes it through `Money.__add__` instead of raw `int`
+        arithmetic, e.g. `self._balance + Money(signed,
+        self._balance.currency)`: given `post()`'s exact-type guarantees on
+        `amount.cents` and the fact that both operands already share
+        `self._balance.currency`, `Money.__add__` reduces to the same `int`
+        addition performed here, so that variant is unreachable-by-
+        construction the same way the documented-unreachable `else` branch
+        immediately below is.
         """
         if direction is Direction.DEBIT:
             signed = amount.cents
@@ -229,10 +239,11 @@ class Ledger:
         at least two postings; every direction identically `Direction.DEBIT`
         or `Direction.CREDIT`; every amount identically a `Money` instance
         (not a subclass) whose `.cents` is identically an `int` (not an
-        `int` subclass); every amount strictly positive; every named
-        account already open; every currency matches the currency the
-        target account was opened with; total debits equal total credits.
-        Only after all seven pass does it apply the postings, so a rejected
+        `int` subclass); every amount strictly positive; every posting's
+        `account` identically a `str` (not a subclass); every named account
+        already open; every currency matches the currency the target
+        account was opened with; total debits equal total credits. Only
+        after all eight pass does it apply the postings, so a rejected
         entry leaves every balance and every history byte-identical to
         before the call, and -- because every check that precedes the apply
         loop is exact, not merely duck-typed -- the apply loop itself cannot
@@ -262,7 +273,17 @@ class Ledger:
                 `Money.__post_init__`, a `Money` subclass by overriding
                 `__radd__` or `__post_init__`, an `int`-subclass `.cents` by
                 overriding `__neg__` -- after earlier postings in the same
-                entry have already been applied.
+                entry have already been applied -- or any posting's
+                `account` is not identically a `str` (checked with
+                `type(posting.account) is str`, not `isinstance`) -- this is
+                what makes a `str` *subclass* whose `__eq__`/`__hash__` are
+                overridden to answer differently on different calls (e.g.
+                "found" for this method's own membership/lookup checks, then
+                "not found" once the apply loop reaches it) fail loudly here
+                instead of clearing every check above and then raising a
+                bare `KeyError` out of `self._accounts[posting.account]`
+                partway through the apply loop, after earlier postings in
+                the same entry have already been applied.
             InvalidAmount: any posting's amount is not strictly positive.
             UnknownAccount: any posting names an account that is not open.
             ValueError: any posting's currency does not match the currency
@@ -295,6 +316,12 @@ class Ledger:
                 raise InvalidAmount(
                     f"posting to {posting.account!r} requires a positive amount, "
                     f"got {posting.amount.cents} {posting.amount.currency}"
+                )
+
+        for posting in postings:
+            if type(posting.account) is not str:
+                raise TypeError(
+                    f"posting requires a str account, got {posting.account!r}"
                 )
 
         for posting in postings:
