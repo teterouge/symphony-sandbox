@@ -14,7 +14,9 @@ re-openable here. In short:
   ``LedgerAccount`` records with a *signed* balance, because crediting an
   equity or liability account from zero is normal double-entry behaviour
   that ``Account.withdraw``'s ``InsufficientFunds`` guard would wrongly
-  refuse. ``Account`` is not imported.
+  refuse. The ``Account`` *class* is not imported or used here -- only the
+  shared ``InvalidAmount`` exception type is imported from ``.account``,
+  which necessarily loads that module.
 * ``post()`` validates the entire entry before mutating any state, so a
   rejected entry leaves every balance and every history byte-identical.
 """
@@ -124,10 +126,13 @@ class LedgerAccount:
         callers go through `Ledger.post()`, which validates the whole entry
         first so this never runs on a partially-valid entry.
 
-        `direction` must already be a `Direction` member -- `post()` checks
-        this before mutating anything -- so the sign mapping below is total
-        over `Direction` with no fallback branch: there is no third case
-        that could be silently coerced into a credit.
+        `direction` must already be identically `Direction.DEBIT` or
+        `Direction.CREDIT` -- `post()` checks this with an identity check,
+        not `isinstance`, before mutating anything, so an object that merely
+        spoofs `isinstance(x, Direction)` (e.g. `unittest.mock.Mock(spec=
+        Direction)`) cannot reach here either. The sign mapping below is
+        therefore total over `Direction` with no fallback branch: there is
+        no third case that could be silently coerced into a credit.
         """
         if direction is Direction.DEBIT:
             signed = amount
@@ -178,23 +183,33 @@ class Ledger:
         """Post a balanced journal entry.
 
         Validates the entire entry before mutating anything, in this order:
-        at least two postings; every direction a genuine `Direction` member;
+        at least two postings; every direction identically `Direction.DEBIT`
+        or `Direction.CREDIT`; every amount a genuine `Money` instance;
         every amount strictly positive; every named account already open;
-        every currency matches the ledger's; total debits equal total
-        credits. Only after all six pass does it apply the postings, so a
-        rejected entry leaves every balance and every history
-        byte-identical to before the call.
+        every currency matches the currency the target account was opened
+        with; total debits equal total credits. Only after all seven pass
+        does it apply the postings, so a rejected entry leaves every balance
+        and every history byte-identical to before the call.
 
         Raises:
             UnbalancedEntry: fewer than two postings, or debits != credits.
-            TypeError: any posting's direction is not a `Direction` member --
-                this is what makes a typo like `Posting("Cash", "debit", ...)`
-                fail loudly here instead of silently falling out of both the
-                debit and credit totals (which would let `0 == 0` pass a
-                journal entry that is not actually balanced at all).
+            TypeError: any posting's direction is not identically
+                `Direction.DEBIT` or `Direction.CREDIT` -- this is what makes
+                a typo like `Posting("Cash", "debit", ...)` fail loudly here
+                instead of silently falling out of both the debit and credit
+                totals (which would let `0 == 0` pass a journal entry that is
+                not actually balanced at all) -- or any posting's amount is
+                not a `Money` instance -- this is what makes a duck-typed
+                stand-in (something with a `.cents` and `.currency` that
+                isn't actually `Money`) fail loudly here instead of passing
+                every check that reads `.cents`/`.currency` and then raising
+                out of `Money.__post_init__` from inside the apply loop,
+                after earlier postings in the same entry have already been
+                applied.
             InvalidAmount: any posting's amount is not strictly positive.
             UnknownAccount: any posting names an account that is not open.
-            ValueError: any posting's currency does not match the ledger's.
+            ValueError: any posting's currency does not match the currency
+                the target account was opened with.
         """
         postings = tuple(postings)
 
@@ -202,10 +217,20 @@ class Ledger:
             raise UnbalancedEntry("a journal entry needs at least two postings")
 
         for posting in postings:
-            if not isinstance(posting.direction, Direction):
+            if (
+                posting.direction is not Direction.DEBIT
+                and posting.direction is not Direction.CREDIT
+            ):
                 raise TypeError(
-                    f"posting to {posting.account!r} requires a Direction, "
-                    f"got {posting.direction!r}"
+                    f"posting to {posting.account!r} requires Direction.DEBIT "
+                    f"or Direction.CREDIT, got {posting.direction!r}"
+                )
+
+        for posting in postings:
+            if not isinstance(posting.amount, Money):
+                raise TypeError(
+                    f"posting to {posting.account!r} requires a Money amount, "
+                    f"got {posting.amount!r}"
                 )
 
         for posting in postings:
@@ -220,7 +245,8 @@ class Ledger:
                 raise UnknownAccount(posting.account)
 
         for posting in postings:
-            if posting.amount.currency != self.currency:
+            account_currency = self._accounts[posting.account].currency
+            if posting.amount.currency != account_currency:
                 raise ValueError(
                     f"currency mismatch: posting to {posting.account!r} is "
                     f"{posting.amount.currency}, ledger is {self.currency}"

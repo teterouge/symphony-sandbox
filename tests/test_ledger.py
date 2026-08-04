@@ -1,5 +1,6 @@
 import ast
 import inspect
+from types import SimpleNamespace
 
 import pytest
 
@@ -121,14 +122,62 @@ def test_trial_balance_sums_to_zero():
 
 def test_ledger_does_not_touch_account():
     """PO-4: `ledger.py` imports nothing from `account.py` except the shared
-    `InvalidAmount` exception type -- never the `Account` class itself."""
+    `InvalidAmount` exception type -- never the `Account` class itself.
+
+    WARNING 3 (auditor-directed hardening): the previous guard matched only
+    a bare `ast.ImportFrom` with `module == "account"`, which is one of many
+    ways Python can reach the same module. It missed at least four other
+    spellings that would have loaded (and could have bound `Account` from)
+    `account.py` undetected: an absolute import
+    (`from ledger.account import Account`), an aliased module import
+    (`import ledger.account as _a`), a relative module import
+    (`from . import account`), and a dynamic import
+    (`importlib.import_module("ledger.account")`). This guard recognizes
+    every one of those forms, however the module is spelled, and asserts
+    that the only name ever bound from it is `InvalidAmount`, that the
+    `account` submodule itself is never imported wholesale, and that no
+    dynamic import targets it either."""
     tree = ast.parse(inspect.getsource(ledger_module))
+
+    def _is_account_module(module_name: str) -> bool:
+        return module_name == "account" or module_name.rsplit(".", 1)[-1] == "account"
+
     imported_from_account: set[str] = set()
+    whole_module_imports: list[str] = []
+    dynamic_imports: list[str] = []
+
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "account":
-            imported_from_account.update(alias.name for alias in node.names)
+        if isinstance(node, ast.ImportFrom):
+            if node.module is not None and _is_account_module(node.module):
+                # `from account import ...` / `from ledger.account import ...`
+                imported_from_account.update(alias.name for alias in node.names)
+            elif node.module is None and node.level >= 1:
+                # `from . import account` / `from .. import account`
+                whole_module_imports.extend(
+                    alias.name for alias in node.names if alias.name == "account"
+                )
+        elif isinstance(node, ast.Import):
+            # `import account` / `import ledger.account [as _a]`
+            whole_module_imports.extend(
+                alias.name for alias in node.names if _is_account_module(alias.name)
+            )
+        elif isinstance(node, ast.Call):
+            func = node.func
+            calls_import_module = (
+                isinstance(func, ast.Attribute) and func.attr == "import_module"
+            ) or (isinstance(func, ast.Name) and func.id == "import_module")
+            if calls_import_module and node.args:
+                first_arg = node.args[0]
+                if (
+                    isinstance(first_arg, ast.Constant)
+                    and isinstance(first_arg.value, str)
+                    and _is_account_module(first_arg.value)
+                ):
+                    dynamic_imports.append(first_arg.value)
 
     assert imported_from_account == {"InvalidAmount"}
+    assert whole_module_imports == []
+    assert dynamic_imports == []
 
 
 def test_report_order_is_classification_not_posting_order():
@@ -421,35 +470,104 @@ def test_same_account_twice_in_one_entry_applies_both_postings():
 
 
 def test_direction_typo_rejected_without_mutating_state():
-    """BLOCKER 1 regression: `post()` sums debits with
-    `p.direction is Direction.DEBIT` and credits with
-    `p.direction is Direction.CREDIT`. A `direction` that is neither -- e.g.
-    a bare string like `"debit"` instead of `Direction.DEBIT`, the same kind
-    of typo `open_account`'s `AccountKind` isinstance guard already catches
-    for `kind` -- fell into NEITHER total, so `total_debits == total_credits`
-    passed trivially as `0 == 0`. `_apply`'s old else-fallback then treated
-    every non-DEBIT value as a CREDIT, so the entry was accepted and both
-    accounts were debited by mistake, leaving the ledger permanently out of
-    balance. `post()` must reject this with `TypeError` before mutating
-    anything."""
+    """BLOCKER 1 regression -- rewritten under auditor direction (WARNING 1,
+    cycle 3). The original version of this test typo'd the direction on
+    BOTH of its two legs, so the very FIRST posting `post()` ever looked at
+    was already invalid. Under the hardened `_apply` alone -- with
+    `post()`'s own direction guard deleted entirely -- that first invalid
+    leg raises `TypeError` immediately, before anything can be mutated, so
+    the "no balance moved, no history appended" assertions passed whether
+    or not `post()`'s own guard ever ran at all (verified: deleting only
+    `post()`'s direction guard, keeping `_apply`'s hardened else-branch,
+    still left the full suite green).
+
+    This version's first leg (`Cash`) carries a genuinely valid direction
+    and would really be applied if reached; the typo'd leg (`Owner's
+    Equity`) is second; a third, entirely valid leg (`Bank Loan`) makes
+    total debits equal total credits even though the typo'd leg
+    contributes to neither side, so a missing guard cannot be masked by the
+    totals check rejecting the entry for an unrelated reason. If `post()`'s
+    own direction guard is missing, `Cash` is debited and gets a history
+    row before the typo'd second leg is ever reached -- exactly the partial
+    mutation this test exists to catch."""
     book = Ledger()
     book.open_account("Cash", AccountKind.ASSET)
     book.open_account("Owner's Equity", AccountKind.EQUITY)
+    book.open_account("Bank Loan", AccountKind.LIABILITY)
 
     with pytest.raises(TypeError):
         book.post(
-            "typo'd directions",
+            "typo'd direction, not first",
             [
-                Posting("Cash", "debit", Money(10_000)),
+                Posting("Cash", Direction.DEBIT, Money(10_000)),
                 Posting("Owner's Equity", "credit", Money(10_000)),
+                Posting("Bank Loan", Direction.CREDIT, Money(10_000)),
             ],
         )
 
     cash = _account(book, "Cash")
     equity = _account(book, "Owner's Equity")
+    loan = _account(book, "Bank Loan")
     assert cash.balance == Money(0)
     assert equity.balance == Money(0)
+    assert loan.balance == Money(0)
     assert cash.history() == []
+    assert equity.history() == []
+    assert loan.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_amount_duck_type_rejected_without_mutating_state():
+    """BLOCKER 2 regression (cycle 3): `Posting.amount` is annotated
+    `Money`, but nothing checked it -- any object with a `.cents` and a
+    `.currency` duck-typed its way through every validation pass (the
+    positive-amount check, the account check, the currency check, and the
+    totals check itself), and was only caught once `Money.__post_init__`
+    raised from INSIDE the apply loop, after earlier legs of the same
+    entry had already been applied.
+
+    Shape matches the auditor's own verified reproduction: the first leg
+    (`Cash`) carries a real `Money` amount and would really be applied if
+    reached; the non-`Money` legs come later. `Bank Loan`'s duck-typed
+    amount (`cents=0.5`) and `Owner's Equity`'s (`cents=100.5`) are chosen
+    so the totals check (`100 + 0.5 == 100.5`, comparing `.cents` values
+    alone) passes, so a missing type guard cannot be masked by the totals
+    check rejecting the entry as unbalanced for an unrelated reason. If
+    `post()` does not check `isinstance(posting.amount, Money)` before
+    mutating anything, `Cash` is debited and gets a history row before the
+    bad second leg is ever reached -- exactly the partial mutation this
+    test exists to catch."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Bank Loan", AccountKind.LIABILITY)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    with pytest.raises(TypeError):
+        book.post(
+            "duck-typed amount with float cents",
+            [
+                Posting("Cash", Direction.DEBIT, Money(100)),
+                Posting(
+                    "Bank Loan",
+                    Direction.DEBIT,
+                    SimpleNamespace(cents=0.5, currency="USD"),
+                ),
+                Posting(
+                    "Owner's Equity",
+                    Direction.CREDIT,
+                    SimpleNamespace(cents=100.5, currency="USD"),
+                ),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    loan = _account(book, "Bank Loan")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert loan.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert loan.history() == []
     assert equity.history() == []
     assert book.trial_balance().is_balanced
 

@@ -1,4 +1,4 @@
-from .account import Account
+from .account import Account, InvalidAmount
 from .ledger import (
     AccountKind,
     Direction,
@@ -18,6 +18,7 @@ __all__ = [
     "AccountKind",
     "Direction",
     "DuplicateAccount",
+    "InvalidAmount",
     "JournalEntry",
     "Ledger",
     "LedgerAccount",
