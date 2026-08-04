@@ -294,6 +294,26 @@ def test_open_account_rejects_empty_name():
     assert book.accounts() == []
 
 
+def test_open_account_rejects_non_string_name():
+    """WARNING (cycle 5, auditor-directed): the existing empty-name test
+    above only exercises `not name` on an empty string, which a weaker
+    `if not name:` guard (dropping the `isinstance(name, str)` half) would
+    also reject -- so it cannot distinguish `open_account`'s type check
+    from that weaker one. A non-string, *truthy* name (`not 123` is
+    `False`) tells the two apart: with only `if not name:`,
+    `open_account(123, AccountKind.ASSET)` would be accepted and stored as
+    a chart-of-accounts key, and `trial_balance()` would later die trying
+    to compare that `int` against other accounts' `str` names in its sort
+    key -- exactly the bare, unnamed crash `open_account`'s own docstring
+    says this guard exists to prevent."""
+    book = Ledger()
+
+    with pytest.raises(ValueError):
+        book.open_account(123, AccountKind.ASSET)
+
+    assert book.accounts() == []
+
+
 def test_duplicate_account_rejected_without_mutating_state():
     """MAJOR: `DuplicateAccount` had zero coverage. The existing account and
     its history/balance must survive the rejected re-open untouched."""
@@ -676,6 +696,60 @@ def test_money_subclass_rejected_before_mutating_state():
             [
                 Posting("Cash", Direction.DEBIT, Money(10_000)),
                 Posting("Owner's Equity", Direction.CREDIT, spoofed_amount),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert book.trial_balance().is_balanced
+
+
+class _HostileCents(int):
+    """An `int` subclass that would raise if `_apply`'s arithmetic ever
+    negated it -- used by
+    `test_money_with_hostile_cents_subclass_rejected_before_mutating_state`
+    below to prove WARNING 1 (cycle 5) is closed at the root. `type(x) is
+    Money` rejects a `Money` *subclass*, but `Money.__post_init__` only
+    checks `isinstance(self.cents, int)`, so a genuine, non-subclassed
+    `Money` can still carry an `int` *subclass* as `.cents`."""
+
+    def __neg__(self):  # pragma: no cover - must never be called
+        raise RuntimeError("__neg__ must never be called")
+
+
+def test_money_with_hostile_cents_subclass_rejected_before_mutating_state():
+    """WARNING 1 (auditor-directed, cycle 5): `post()`'s `type(posting.amount)
+    is Money` check stops one type level short. `Money.__post_init__`
+    validates `.cents` with `isinstance(self.cents, int)` -- the same loose
+    check WARNING 1 (cycle 4) rejected one level up -- so an `int`
+    *subclass* rides through as the `.cents` of a genuine `Money`:
+    `Money(_HostileCents(150), "USD")` passes `type(amt) is Money` (it is
+    not a `Money` subclass at all) while `amt.cents` is not identically
+    `int`. `_apply`'s negation (`-amount.cents` for a credit) would then
+    invoke `_HostileCents.__neg__` mid-loop, after `Cash`'s leg has already
+    been applied. `post()` now also checks `type(posting.amount.cents) is
+    int`, which rejects this before anything is mutated. Shape matches the
+    other two-loop regression tests: `Cash`'s leg is a genuine `Money` and
+    would really be applied if reached; the hostile-cents leg is second."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    hostile_amount = Money(_HostileCents(150), "USD")
+    assert type(hostile_amount) is Money
+    assert hostile_amount.cents > 0
+    assert type(hostile_amount.cents) is not int
+
+    with pytest.raises(TypeError):
+        book.post(
+            "money with hostile int-subclass cents",
+            [
+                Posting("Cash", Direction.DEBIT, Money(150)),
+                Posting("Owner's Equity", Direction.CREDIT, hostile_amount),
             ],
         )
 

@@ -135,22 +135,39 @@ class LedgerAccount:
         therefore total over `Direction` with no fallback branch: there is
         no third case that could be silently coerced into a credit.
 
-        `amount` must already be identically a `Money` instance -- `post()`
-        checks `type(posting.amount) is Money`, not `isinstance`, before
-        mutating anything, so a `Money` *subclass* cannot reach here either.
-        This matters because a subclass could otherwise make this method
-        raise mid-loop, after earlier postings in the same entry have
-        already been applied: a subclass defining `__radd__` would take
-        reflected-operand priority over `Money.__add__` in an expression
-        like `self._balance + amount` (`Money` defines no `__radd__` of its
-        own), and a subclass overriding `__post_init__` could carry a
-        non-`int` `.cents` (e.g. a `float`) straight past every check that
-        only reads `.cents`/`.currency`. Both are closed at the root here by
-        never calling any method on the caller's `amount` object at all:
-        the signed delta is computed as a plain `int` from `amount.cents`
-        (guaranteed `int` because `post()` guarantees a genuine `Money`),
-        and the new balance is a fresh `Money` built from `int`s this
-        method controls, not from `self._balance + signed`.
+        `amount` must already be identically a `Money` instance whose
+        `.cents` is identically an `int` -- `post()` checks
+        `type(posting.amount) is Money and type(posting.amount.cents) is
+        int`, not `isinstance` on either, before mutating anything, so
+        neither a `Money` *subclass* nor a genuine `Money` built from an
+        `int` *subclass* `.cents` can reach here. This matters because
+        either could otherwise make this method raise mid-loop, after
+        earlier postings in the same entry have already been applied: a
+        `Money` subclass defining `__radd__` would take reflected-operand
+        priority over `Money.__add__` in an expression like `self._balance
+        + amount` (`Money` defines no `__radd__` of its own); a `Money`
+        subclass overriding `__post_init__` could carry a non-`int`
+        `.cents` (e.g. a `float`) straight past every check that only reads
+        `.cents`/`.currency`; and a genuine, non-subclassed `Money` whose
+        `.cents` is itself an `int` *subclass* (e.g. one overriding
+        `__neg__` to raise) would pass `Money.__post_init__`'s
+        `isinstance(self.cents, int)` check untouched, then raise from
+        exactly the unary `-amount.cents` below. All three are closed at
+        the root here by never calling any method on the caller's `amount`
+        object, or on its `.cents`, at all: the signed delta is computed
+        with the unary `-` applied to a value `post()` has already
+        guaranteed is identically `int` (`int.__neg__` cannot be
+        overridden by anything of exact type `int`), and the new balance
+        is a fresh `Money` built from `int`s this method controls, not
+        from `self._balance + amount`. That last construction --
+        `Money(self._balance.cents + signed, self._balance.currency)`
+        instead of `self._balance + amount` -- is deliberate defence-in-
+        depth, not a load-bearing guard: given `post()`'s validation above,
+        an `int`-only signed delta is already sufficient on its own, so a
+        mutant that reverts this method to build the new balance via
+        `self._balance + amount` survives the suite BY DESIGN, unreachable
+        by construction once `post()`'s guard is exact -- the same status
+        as the documented-unreachable `else` branch immediately below.
         """
         if direction is Direction.DEBIT:
             signed = amount.cents
@@ -211,7 +228,8 @@ class Ledger:
         Validates the entire entry before mutating anything, in this order:
         at least two postings; every direction identically `Direction.DEBIT`
         or `Direction.CREDIT`; every amount identically a `Money` instance
-        (not a subclass); every amount strictly positive; every named
+        (not a subclass) whose `.cents` is identically an `int` (not an
+        `int` subclass); every amount strictly positive; every named
         account already open; every currency matches the currency the
         target account was opened with; total debits equal total credits.
         Only after all seven pass does it apply the postings, so a rejected
@@ -228,16 +246,23 @@ class Ledger:
                 instead of silently falling out of both the debit and credit
                 totals (which would let `0 == 0` pass a journal entry that is
                 not actually balanced at all) -- or any posting's amount is
-                not identically a `Money` instance (checked with
-                `type(posting.amount) is Money`, not `isinstance`) -- this is
-                what makes both a duck-typed stand-in (something with a
-                `.cents` and `.currency` that isn't actually `Money`) and a
-                genuine `Money` *subclass* (which `isinstance` would admit)
-                fail loudly here instead of reaching the apply loop, where
-                either could otherwise raise mid-loop -- a duck-typed
-                stand-in out of `Money.__post_init__`, a subclass by
-                overriding `__radd__` or `__post_init__` -- after earlier
-                postings in the same entry have already been applied.
+                not identically a `Money` instance, or is a genuine `Money`
+                whose `.cents` is not identically an `int` (checked with
+                `type(posting.amount) is Money and type(posting.amount.cents)
+                is int`, not `isinstance` on either) -- this is what makes a
+                duck-typed stand-in (something with a `.cents` and
+                `.currency` that isn't actually `Money`), a genuine `Money`
+                *subclass* (which `isinstance` would admit), and a genuine,
+                non-subclassed `Money` built from an `int` *subclass*
+                `.cents` (e.g. one that raises from `__neg__`, which
+                `Money.__post_init__`'s own `isinstance(self.cents, int)`
+                check admits) all fail loudly here instead of reaching the
+                apply loop, where any of the three could otherwise raise
+                mid-loop -- a duck-typed stand-in out of
+                `Money.__post_init__`, a `Money` subclass by overriding
+                `__radd__` or `__post_init__`, an `int`-subclass `.cents` by
+                overriding `__neg__` -- after earlier postings in the same
+                entry have already been applied.
             InvalidAmount: any posting's amount is not strictly positive.
             UnknownAccount: any posting names an account that is not open.
             ValueError: any posting's currency does not match the currency
@@ -259,7 +284,7 @@ class Ledger:
                 )
 
         for posting in postings:
-            if type(posting.amount) is not Money:
+            if type(posting.amount) is not Money or type(posting.amount.cents) is not int:
                 raise TypeError(
                     f"posting to {posting.account!r} requires a Money amount, "
                     f"got {posting.amount!r}"
@@ -269,7 +294,7 @@ class Ledger:
             if posting.amount.cents <= 0:
                 raise InvalidAmount(
                     f"posting to {posting.account!r} requires a positive amount, "
-                    f"got {posting.amount}"
+                    f"got {posting.amount.cents} {posting.amount.currency}"
                 )
 
         for posting in postings:
