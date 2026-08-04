@@ -1,6 +1,7 @@
 import ast
 import inspect
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -629,6 +630,128 @@ def test_currency_mismatch_rejected_when_invalid_leg_is_not_first():
     assert cash.history() == []
     assert equity.history() == []
     assert book.trial_balance().is_balanced
+
+
+class _SpoofedMoney(Money):
+    """A `Money` subclass that would raise if the apply loop's arithmetic
+    ever invoked its `__radd__` -- used by
+    `test_money_subclass_rejected_before_mutating_state` below to prove
+    WARNING 1 (cycle 4) is closed at the root, not merely relocated.
+    `Money` itself defines no `__radd__`, so a subclass that does takes
+    reflected-operand priority over `Money.__add__` in an expression like
+    `self._balance + amount`."""
+
+    def __radd__(self, other):  # pragma: no cover - must never be called
+        raise RuntimeError("__radd__ must never be called")
+
+
+def test_money_subclass_rejected_before_mutating_state():
+    """WARNING 1 (auditor-directed, cycle 4): `Posting.amount` is annotated
+    `Money`, but a genuine `Money` *subclass* passes
+    `isinstance(x, Money)` -- the check `post()` used to make -- while its
+    arithmetic remains entirely under the caller's control. Two vectors
+    were reproduced: a subclass defining `__radd__` (see `_SpoofedMoney`
+    above) raises `RuntimeError` from inside the apply loop via reflected-
+    operand priority, and a subclass overriding `__post_init__` to skip the
+    "cents must be an int" check can carry a `float` `.cents` straight past
+    every check that only reads `.cents`/`.currency` and then raise out of
+    `Money.__post_init__` when a fresh `Money` is built from it -- in both
+    cases *after* an earlier, genuinely valid leg of the same entry has
+    already been applied. `post()` now checks
+    `type(posting.amount) is Money` (identity of type, not `isinstance`),
+    which rejects any subclass before anything is mutated. Shape matches
+    the other two-loop regression tests: `Cash`'s leg is a genuine `Money`
+    and would really be applied if reached; the subclass leg is second."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    spoofed_amount = _SpoofedMoney(10_000)
+    assert isinstance(spoofed_amount, Money)
+    assert type(spoofed_amount) is not Money
+
+    with pytest.raises(TypeError):
+        book.post(
+            "money subclass with hostile __radd__",
+            [
+                Posting("Cash", Direction.DEBIT, Money(10_000)),
+                Posting("Owner's Equity", Direction.CREDIT, spoofed_amount),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_direction_isinstance_spoof_rejected_without_mutating_state():
+    """WARNING 3 (auditor-directed, cycle 4): the only existing direction
+    typo test (`test_direction_typo_rejected_without_mutating_state`) uses
+    the plain string `"credit"`, which a weaker `isinstance(x, Direction)`
+    check also rejects -- so it cannot distinguish `post()`'s identity
+    check from that weaker check. `_apply`'s own docstring names
+    `unittest.mock.Mock(spec=Direction)` as exactly what the identity check
+    exists to stop: it passes `isinstance(x, Direction)` (that is what
+    `spec=` buys it) while being identical to no real `Direction` member.
+    Shape matches the other direction test: a genuinely valid first leg
+    (`Cash`), the spoofed leg second (`Owner's Equity`), and a third valid
+    leg (`Bank Loan`) so the totals check cannot mask a missing guard by
+    rejecting the entry as unbalanced for an unrelated reason."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+    book.open_account("Bank Loan", AccountKind.LIABILITY)
+
+    spoofed_direction = Mock(spec=Direction)
+    assert isinstance(spoofed_direction, Direction)
+    assert spoofed_direction is not Direction.DEBIT
+    assert spoofed_direction is not Direction.CREDIT
+
+    with pytest.raises(TypeError):
+        book.post(
+            "isinstance-spoofed direction, not first",
+            [
+                Posting("Cash", Direction.DEBIT, Money(10_000)),
+                Posting("Owner's Equity", spoofed_direction, Money(10_000)),
+                Posting("Bank Loan", Direction.CREDIT, Money(10_000)),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    loan = _account(book, "Bank Loan")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert loan.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert loan.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_open_account_rejects_isinstance_spoofed_kind():
+    """WARNING 2 / WARNING 3 sibling (auditor-directed, cycle 4):
+    `open_account` used `isinstance(kind, AccountKind)` -- the exact class
+    of check WARNING 3 (cycle 2) already replaced for `Direction`, and for
+    the same reason. Reproduced before this fix:
+    `open_account("Cash", Mock(spec=AccountKind))` was ACCEPTED, and
+    `trial_balance()` then raised a bare `KeyError(<Mock ...>)` --
+    precisely what `open_account`'s own docstring says this guard exists
+    to prevent. The guard is now membership by identity
+    (`any(kind is member for member in AccountKind)`), which a spoofed
+    `Mock(spec=AccountKind)` cannot pass."""
+    book = Ledger()
+    spoofed_kind = Mock(spec=AccountKind)
+    assert isinstance(spoofed_kind, AccountKind)
+
+    with pytest.raises(TypeError):
+        book.open_account("Cash", spoofed_kind)
+
+    assert book.accounts() == []
 
 
 def test_zero_postings_rejected():

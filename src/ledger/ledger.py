@@ -124,7 +124,8 @@ class LedgerAccount:
     def _apply(self, direction: Direction, amount: Money) -> None:
         """Apply one already-validated posting. Not part of the public API --
         callers go through `Ledger.post()`, which validates the whole entry
-        first so this never runs on a partially-valid entry.
+        first so this never runs on a partially-valid entry. Once `post()`'s
+        validation has passed, this method cannot raise for any input.
 
         `direction` must already be identically `Direction.DEBIT` or
         `Direction.CREDIT` -- `post()` checks this with an identity check,
@@ -133,14 +134,31 @@ class LedgerAccount:
         Direction)`) cannot reach here either. The sign mapping below is
         therefore total over `Direction` with no fallback branch: there is
         no third case that could be silently coerced into a credit.
+
+        `amount` must already be identically a `Money` instance -- `post()`
+        checks `type(posting.amount) is Money`, not `isinstance`, before
+        mutating anything, so a `Money` *subclass* cannot reach here either.
+        This matters because a subclass could otherwise make this method
+        raise mid-loop, after earlier postings in the same entry have
+        already been applied: a subclass defining `__radd__` would take
+        reflected-operand priority over `Money.__add__` in an expression
+        like `self._balance + amount` (`Money` defines no `__radd__` of its
+        own), and a subclass overriding `__post_init__` could carry a
+        non-`int` `.cents` (e.g. a `float`) straight past every check that
+        only reads `.cents`/`.currency`. Both are closed at the root here by
+        never calling any method on the caller's `amount` object at all:
+        the signed delta is computed as a plain `int` from `amount.cents`
+        (guaranteed `int` because `post()` guarantees a genuine `Money`),
+        and the new balance is a fresh `Money` built from `int`s this
+        method controls, not from `self._balance + signed`.
         """
         if direction is Direction.DEBIT:
-            signed = amount
+            signed = amount.cents
         elif direction is Direction.CREDIT:
-            signed = Money(-amount.cents, amount.currency)
+            signed = -amount.cents
         else:  # pragma: no cover - unreachable, see docstring above
             raise TypeError(f"direction must be a Direction, got {direction!r}")
-        self._balance = self._balance + signed
+        self._balance = Money(self._balance.cents + signed, self._balance.currency)
         self._history.append((direction, amount))
 
 
@@ -160,15 +178,23 @@ class Ledger:
 
         Raises:
             ValueError: if `name` is not a non-empty string.
-            TypeError: if `kind` is not an `AccountKind` member -- this is
-                what makes a typo like `open_account("Cash", "asset")` fail
-                loudly here instead of silently mis-sorting (or crashing
-                with a bare `KeyError`) later, in `trial_balance()`.
+            TypeError: if `kind` is not identically one of `AccountKind`'s
+                own members -- this is what makes a typo like
+                `open_account("Cash", "asset")` fail loudly here instead of
+                silently mis-sorting (or crashing with a bare `KeyError`)
+                later, in `trial_balance()`. The check is membership by
+                identity (`any(kind is member for member in AccountKind)`),
+                not `isinstance(kind, AccountKind)`: `isinstance` admits
+                anything whose `__class__` merely claims to be `AccountKind`
+                -- for example `unittest.mock.Mock(spec=AccountKind)` --
+                which would otherwise reach `self._accounts[name] = ...`
+                and then raise a bare `KeyError` out of `trial_balance()`,
+                exactly the failure mode this guard exists to prevent.
             DuplicateAccount: if `name` is already open on this ledger.
         """
         if not isinstance(name, str) or not name:
             raise ValueError(f"account name must be a non-empty string, got {name!r}")
-        if not isinstance(kind, AccountKind):
+        if not any(kind is member for member in AccountKind):
             raise TypeError(f"kind must be an AccountKind, got {kind!r}")
         if name in self._accounts:
             raise DuplicateAccount(f"account already open: {name!r}")
@@ -184,12 +210,15 @@ class Ledger:
 
         Validates the entire entry before mutating anything, in this order:
         at least two postings; every direction identically `Direction.DEBIT`
-        or `Direction.CREDIT`; every amount a genuine `Money` instance;
-        every amount strictly positive; every named account already open;
-        every currency matches the currency the target account was opened
-        with; total debits equal total credits. Only after all seven pass
-        does it apply the postings, so a rejected entry leaves every balance
-        and every history byte-identical to before the call.
+        or `Direction.CREDIT`; every amount identically a `Money` instance
+        (not a subclass); every amount strictly positive; every named
+        account already open; every currency matches the currency the
+        target account was opened with; total debits equal total credits.
+        Only after all seven pass does it apply the postings, so a rejected
+        entry leaves every balance and every history byte-identical to
+        before the call, and -- because every check that precedes the apply
+        loop is exact, not merely duck-typed -- the apply loop itself cannot
+        raise for any input that reaches it.
 
         Raises:
             UnbalancedEntry: fewer than two postings, or debits != credits.
@@ -199,13 +228,16 @@ class Ledger:
                 instead of silently falling out of both the debit and credit
                 totals (which would let `0 == 0` pass a journal entry that is
                 not actually balanced at all) -- or any posting's amount is
-                not a `Money` instance -- this is what makes a duck-typed
-                stand-in (something with a `.cents` and `.currency` that
-                isn't actually `Money`) fail loudly here instead of passing
-                every check that reads `.cents`/`.currency` and then raising
-                out of `Money.__post_init__` from inside the apply loop,
-                after earlier postings in the same entry have already been
-                applied.
+                not identically a `Money` instance (checked with
+                `type(posting.amount) is Money`, not `isinstance`) -- this is
+                what makes both a duck-typed stand-in (something with a
+                `.cents` and `.currency` that isn't actually `Money`) and a
+                genuine `Money` *subclass* (which `isinstance` would admit)
+                fail loudly here instead of reaching the apply loop, where
+                either could otherwise raise mid-loop -- a duck-typed
+                stand-in out of `Money.__post_init__`, a subclass by
+                overriding `__radd__` or `__post_init__` -- after earlier
+                postings in the same entry have already been applied.
             InvalidAmount: any posting's amount is not strictly positive.
             UnknownAccount: any posting names an account that is not open.
             ValueError: any posting's currency does not match the currency
@@ -227,7 +259,7 @@ class Ledger:
                 )
 
         for posting in postings:
-            if not isinstance(posting.amount, Money):
+            if type(posting.amount) is not Money:
                 raise TypeError(
                     f"posting to {posting.account!r} requires a Money amount, "
                     f"got {posting.amount!r}"

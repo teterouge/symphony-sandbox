@@ -1,3 +1,5 @@
+import pytest
+
 from ledger import (
     AccountKind,
     Direction,
@@ -94,3 +96,77 @@ def test_str_renders_with_no_rows():
     rendered = str(tb)
     assert "TOTAL" in rendered
     assert "OUT OF BALANCE" not in rendered
+
+
+def test_is_balanced_stays_exact_at_extreme_magnitude_never_via_float():
+    """WARNING 4 (auditor-directed, cycle 4): `total_debits`, `total_credits`
+    and `is_balanced` must sum and compare exact Python `int`s the whole way
+    through -- never round-trip through a `float`. Repo rule: "Money is
+    always integer minor units. Never floats." IEEE-754 doubles can no
+    longer represent every integer exactly once magnitude passes 2**53
+    (~9.007e15): verified in this interpreter that
+    `float(10**18) == float(10**18 + 1)` is `True`, while
+    `10**18 == 10**18 + 1` is `False`. So at `10**18` cents, a book that is
+    genuinely off by exactly one cent is reported UNBALANCED under the
+    integer path this module ships, and would be silently reported BALANCED
+    if any intermediate sum or comparison went through `float`. This test
+    would die under any of the three faults (`total_debits` going through
+    `float`, `total_credits` going through `float`, or `is_balanced`
+    comparing via `float`) -- the off-by-one cent is put on the debit side
+    for one unbalanced book and the credit side for another, since
+    `10**18` alone happens to round-trip through `float` exactly and so
+    would not, on its own, catch a `total_credits`-only fault."""
+    huge = 10**18
+
+    balanced = TrialBalance(
+        rows=(
+            TrialBalanceRow("Cash", "asset", Money(huge), Money(0)),
+            TrialBalanceRow("Owner's Equity", "equity", Money(0), Money(huge)),
+        ),
+    )
+    assert balanced.total_debits == Money(huge)
+    assert balanced.total_credits == Money(huge)
+    assert balanced.is_balanced is True
+
+    debit_side_off_by_one = TrialBalance(
+        rows=(
+            TrialBalanceRow("Cash", "asset", Money(huge + 1), Money(0)),
+            TrialBalanceRow("Owner's Equity", "equity", Money(0), Money(huge)),
+        ),
+    )
+    assert debit_side_off_by_one.total_debits == Money(huge + 1)
+    assert debit_side_off_by_one.total_credits == Money(huge)
+    assert debit_side_off_by_one.is_balanced is False
+
+    credit_side_off_by_one = TrialBalance(
+        rows=(
+            TrialBalanceRow("Cash", "asset", Money(huge), Money(0)),
+            TrialBalanceRow("Owner's Equity", "equity", Money(0), Money(huge + 1)),
+        ),
+    )
+    assert credit_side_off_by_one.total_debits == Money(huge)
+    assert credit_side_off_by_one.total_credits == Money(huge + 1)
+    assert credit_side_off_by_one.is_balanced is False
+
+
+def test_getitem_absent_account_raises_keyerror_not_prefix_match():
+    """WARNING 5 (auditor-directed, cycle 4): spec R5 requires
+    `TrialBalance.__getitem__` to raise `KeyError` for an account name that
+    is not a row -- untested until now. Two faults would otherwise survive
+    unnoticed: returning `None` (or any non-raising value) instead of
+    raising, and matching by `str.startswith` instead of exact equality (so
+    `tb["Cas"]`, a strict prefix of `"Cash"`, would wrongly return `Cash`'s
+    row instead of raising). Both a wholly absent name and a partial/prefix
+    name are checked here."""
+    tb = TrialBalance(
+        rows=(
+            TrialBalanceRow("Cash", "asset", Money(700), Money(0)),
+            TrialBalanceRow("Owner's Equity", "equity", Money(0), Money(700)),
+        ),
+    )
+
+    with pytest.raises(KeyError):
+        tb["Bank Loan"]
+
+    with pytest.raises(KeyError):
+        tb["Cas"]
