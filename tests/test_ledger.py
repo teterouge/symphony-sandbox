@@ -378,3 +378,40 @@ def test_ledger_account_public_surface_cannot_break_invariants():
     history_copy = cash.history()
     history_copy.append((Direction.DEBIT, Money(1)))
     assert cash.history() == []
+
+
+def test_same_account_twice_in_one_entry_applies_both_postings():
+    """OQ-3: the same account may appear in more than one posting of a single
+    entry; each posting is applied in sequence and the entry still balances.
+    This is a characterisation test -- it pins the current, deliberate
+    behaviour (a compound entry splitting one side across several lines is
+    ordinary bookkeeping), it does not assert a new requirement."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    entry = book.post(
+        "compound investment",
+        [
+            Posting("Cash", Direction.DEBIT, Money(3_000)),
+            Posting("Cash", Direction.DEBIT, Money(2_000)),
+            Posting("Owner's Equity", Direction.CREDIT, Money(5_000)),
+        ],
+    )
+
+    assert isinstance(entry, JournalEntry)
+    assert len(entry.postings) == 3
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+
+    assert cash.balance == Money(5_000)
+    assert cash.history() == [
+        (Direction.DEBIT, Money(3_000)),
+        (Direction.DEBIT, Money(2_000)),
+    ]
+    assert equity.balance == Money(-5_000)
+
+    rows = book.trial_balance().rows
+    assert len(rows) == 2
+    assert sum(row.debit.cents - row.credit.cents for row in rows) == 0
