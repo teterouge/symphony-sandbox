@@ -1,0 +1,1 @@
+a — verify and complete the Ledger aggregate against ADR 0001/0002 and AC1-AC4

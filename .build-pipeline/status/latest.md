@@ -1,10 +1,10 @@
-# build-pipeline 🟢 running
+# build-pipeline 🟡 needs-you
  · general (codex=final-gate-only)
 
-▶ now: LOAD_POLICY
+▶ now: BUILD_AUDIT
 ✓ done: (nothing yet)
 ⚠ risks: none
-⏭ next: DETECT
-🙋 needs you: nothing
-conf: 1.0 · validation {}
-🧠 context: 11.5% (est)
+⏭ next: human decision required
+🙋 needs you: PING: 0b/1w after 5 cycles -- glance and decide keep-going or stop
+conf: 0.3 · validation {}
+🧠 context: 15.0% (est)

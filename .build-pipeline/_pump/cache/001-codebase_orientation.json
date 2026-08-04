@@ -1,0 +1,21 @@
+{
+  "skill_key": "codebase_orientation",
+  "key": "001-codebase_orientation",
+  "request_sha": "8ffc7d2b0bf8c161",
+  "reply": {
+    "verdict": "oriented",
+    "blockers": 0,
+    "warnings": 1,
+    "notes": 2,
+    "reason": "Ledger/TrialBalance implementation at HEAD 657aacf is consistent with ADR 0001 and ADR 0002; both carried obligations (CONTEXT.md fold-in, dangling docstring path) are verified discharged, not merely claimed. No contradiction found between locked decisions, glossary, and implementation.",
+    "details": [
+      "ADR 0001 locked: amounts strictly positive, direction carried only by operation, never by sign; SEI-9 must not reintroduce signed amounts as a parallel direction channel.",
+      "ADR 0002 locked and binding on SEI-9: trial_balance() must return a TrialBalance object with .rows/.total_debits/.total_credits/.is_balanced/__getitem__/__str__; two load-bearing constraints are rows ordered by classification (never posting order) and __str__ announcing out-of-balance unprompted.",
+      "Verified CONTEXT.md now contains the '## Trial balance' heading with all four ADR 0002 domain terms and both load-bearing clauses verbatim, plus an ADR 0002 link (CONTEXT.md lines 54-71) -- obligation discharged.",
+      "Verified src/ledger/ledger.py module docstring cites only docs/decisions/0001-*.md and 0002-*.md, both of which exist; grep for '.build-pipeline' under src/ returned zero matches -- the previously dangling reference is gone. Obligation discharged.",
+      "ledger.py imports only InvalidAmount from .account (never the Account class); trial_balance.py imports only .money and not ledger.py -- both import-boundary invariants hold at HEAD.",
+      "WARNING: could not mechanically execute git diff or pytest in the orientation session (read-only toolset) to confirm AC4 byte-identical on account.py/money.py or the 43-passed count; downstream states with execution access must run those gates.",
+      "Ruflo memory_search/memory_store MCP tools were not exposed in this run's toolset, so prior-run memory was not consulted or updated."
+    ]
+  }
+}

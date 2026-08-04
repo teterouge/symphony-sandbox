@@ -1,0 +1,19 @@
+{
+  "skill_key": "phase_arch_audit",
+  "key": "005-phase_arch_audit",
+  "request_sha": "48f51103bdbe4d30",
+  "reply": {
+    "verdict": "ready",
+    "blockers": 0,
+    "warnings": 2,
+    "notes": 3,
+    "reason": "All checked claims in the architecture (import boundaries, sort keys, __all__ contents, TrialBalance surface, test names, ADR 0002 six-member surface, ADR 0001 unsigned-amount rule, CONTEXT.md fold-in, docstring path fix, dropped-prototype-artifact list, 43-test count) verify exactly against the actual source and tests. No fabricated or inaccurate claim about the existing implementation was found. Remaining issues are documentation-completeness nits and one unverifiable-by-static-reading claim (pytest/git-diff execution), none of which misdescribe the code.",
+    "details": [
+      "Warning: Section 1's top-line AC->R summary map omits R8 from AC1's bucket even though open_account's kind-typing (R8) is on the AC1 path; section 8's detailed table allocates R8 correctly, so no functional gap, just a summary-table inconsistency.",
+      "Warning: R15 (pytest -q green) and A4a (git diff against 5c28f22 empty for frozen files) could not be independently executed by this reviewer (no shell tool in this audit pass); everything statically checkable (43-test reconciliation, account.py/money.py content matching ADR 0001's documented post-change state) is consistent, but recommend attaching actual pytest/git-diff output as artifacts for future audits.",
+      "Note: D2's counterfactual about reusing Account causing an overdraft on the first equity credit relies on an unstated implicit universal debit->deposit/credit->withdraw mapping; one clarifying sentence would make the argument self-contained.",
+      "Note: Ruflo memory_search/memory_store tools were unavailable to this reviewer (only Read/Grep/Glob present), mirroring the same gap the architecture document itself discloses for the authoring agent.",
+      "Note: OQ-3 (repeated account name within a single entry) is honestly disclosed as real and untested; not a defect in this artifact, carried forward as a reminder for a future subphase."
+    ]
+  }
+}

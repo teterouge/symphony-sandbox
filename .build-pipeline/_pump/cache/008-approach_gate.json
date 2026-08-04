@@ -1,0 +1,23 @@
+{
+  "skill_key": "approach_gate",
+  "key": "008-approach_gate",
+  "request_sha": "b79c266888cee2a3",
+  "reply": {
+    "verdict": "conforms",
+    "blockers": 0,
+    "warnings": 0,
+    "notes": 2,
+    "reason": "Spec commits to ADR 0002 Option 3 as the public TrialBalance return type, preserves both load-bearing constraints (classification order, unprompted out-of-balance alarm), honours ADR 0001's unsigned-amount/operation-carries-direction rule including the sanctioned signed-lookup exception, settles account-kind provenance at open_account per ADR 0002's named prerequisite, and explicitly forbids re-opening either ADR or treating Option 4 as a second decision.",
+    "details": [
+      "R5 [VERIFY]: trial_balance() returns a TrialBalance -- not dict[str, Money], not a bare list[TrialBalanceRow] -- exposing all six ADR-required members. Matches ADR 0002 Decision verbatim.",
+      "R6 [VERIFY] (load-bearing): rows ordered by classification, never posting or dict-insertion order, derived programmatically from AccountKind declaration order. Matches ADR 0002 finding 1 and architecture D3; implemented at ledger.py:219-222 via enumerate(AccountKind) + (kind_order, name) sort key.",
+      "R7 [VERIFY] (load-bearing): __str__ states out-of-balance without the caller asking -- no flag, no argument, no caller-side check. Matches ADR 0002 finding 3; implemented at trial_balance.py:91-93, unconditional on not is_balanced.",
+      "R10/R11 [VERIFY]: every posting amount validated cents > 0; direction carried only by Posting.direction. Signed values exist only in the two places ADR 0001 permits as a reporting/internal concern. Implemented at ledger.py:183-188 (loop over EVERY posting, not just [0]) and trial_balance.py:52-56.",
+      "R8 [VERIFY]: kind is a required positional argument to open_account; a non-AccountKind is refused with TypeError at open_account; the prototype's static ACCOUNT_KINDS map is not carried into src/. Directly discharges ADR 0002's named prerequisite and its rejection of ACCOUNT_KINDS as scaffolding.",
+      "Spec section 7 correctly mirrors ADR 0002's 'Option 4 is sequencing, not a second decision to re-open'. No instance found anywhere in the spec treating Option 4 as an alternative outcome.",
+      "Alternatives-with-kill-triggers are satisfied upstream: architecture D1-D8 each name rejected alternatives and a kill trigger; the spec cites rather than re-argues them, consistent with its verification role.",
+      "Informational (not a conformance defect): carried item X1 discloses ADR 0002's dangling docs/questions/SEI-11.md reference and correctly forbids fabricating the file or editing the locked ADR.",
+      "Process disclosure: mcp__ruflo__ memory tools were unavailable to this reviewer, matching the architecture's own disclosed process note."
+    ]
+  }
+}

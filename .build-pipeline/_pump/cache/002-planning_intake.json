@@ -1,0 +1,29 @@
+{
+  "skill_key": "planning_intake",
+  "key": "002-planning_intake",
+  "request_sha": "554230e9bdba7e22",
+  "reply": {
+    "verdict": "intake-ok",
+    "blockers": 0,
+    "warnings": 3,
+    "notes": 2,
+    "reason": "Full planning corpus located (root README.md/CLAUDE.md/CONTEXT.md as charter+requirements, docs/decisions/0001+0002 as ACCEPTED authoritative ADRs, docs/questions/SEI-8.md as resolved escalation record, pyproject.toml as validation config, plus pipeline-generated spec/build-plan under .build-pipeline/). No contradiction between authoritative docs; ADR 0002 is explicitly downstream of and consistent with ADR 0001. Seed present, corpus coherent -> intake-ok.",
+    "details": [
+      "README.md - charter - user-authored-authoritative - program",
+      "CLAUDE.md - requirements/conventions+validation - user-authored-authoritative - program",
+      "CONTEXT.md - requirements (domain glossary) - user-authored-authoritative - program - ADR-0002 fold-in ('## Trial balance') already present",
+      "docs/decisions/0001-non-positive-amounts.md - decisions - ACCEPTED - user-authored-authoritative - binding on SEI-9",
+      "docs/decisions/0002-trial-balance-return-shape.md - decisions - ACCEPTED - user-authored-authoritative - explicitly binding on SEI-9",
+      "docs/questions/SEI-8.md - decisions (escalation audit trail) - RESOLVED - user-authored-authoritative",
+      "GAP: docs/questions/SEI-11.md is referenced by ADR 0002 but does not exist in this repo - dangling cross-reference, not a contradiction",
+      "pyproject.toml - other/validation - user-authored-authoritative",
+      ".build-pipeline/artifacts/spec-ledger-core-a.md - spec - pipeline-generated - subphase ledger-core/a",
+      ".build-pipeline/artifacts/build-plan-ledger-core-a.md - build-plan - pipeline-generated - subphase ledger-core/a",
+      "WARNING: mcp__ruflo__ memory tools not exposed in this agent's toolset; shared memory not consulted or persisted",
+      "WARNING: no standalone architecture.md or risk-register exists; that content is distributed across CONTEXT.md, the two ADRs, and the pipeline spec/build-plan",
+      "WARNING: no dedicated Program Docs/Planning folder; root docs plus docs/decisions and docs/questions jointly serve that role in this small sandbox repo",
+      "NOTE: this ticket's spec and build-plan already exist and are mostly [VERIFY]; both [CHANGE] items were discharged at HEAD 657aacf",
+      "NOTE: PLANNING_INTAKE here re-validates already-executed planning rather than greenfield planning"
+    ]
+  }
+}

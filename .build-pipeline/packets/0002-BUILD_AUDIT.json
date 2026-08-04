@@ -1,0 +1,26 @@
+{
+  "active_policy": "sha256:7c190b52cf7ed585",
+  "artifact_locations": [
+    "arch::p1"
+  ],
+  "checkpoint_ref": "0018-BUILD_AUDIT.json",
+  "compact_recommended": false,
+  "context_estimated": true,
+  "context_pct": 15.0,
+  "current_state": "BUILD_AUDIT",
+  "next_state": "human decision required",
+  "open_blockers": [
+    "PING: 0b/1w after 5 cycles -- glance and decide keep-going or stop"
+  ],
+  "policy_family": "general",
+  "previous_state": "LOAD_POLICY",
+  "receipt_refs": [],
+  "resolved_blockers": [],
+  "risk_status": "nominal",
+  "schema_version": 2,
+  "seq": 2,
+  "timestamp": "2026-08-04T21:30:17Z",
+  "token_capture_status": null,
+  "token_usage": null,
+  "validation_tier": null
+}
