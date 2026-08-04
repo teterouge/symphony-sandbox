@@ -1,6 +1,21 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from .money import Money
+
+PostingKind = Literal["deposit", "withdraw"]
+"""Which operation produced a history entry.
+
+A closed set rather than a bare ``str``: per ``docs/decisions/0001-non-positive-amounts.md``
+direction is carried by the operation and never by the sign of the amount, so the
+operation name is the only thing that says which way the money moved. Spelling it as a
+``Literal`` lets a type checker reject a third, unhandled kind at the point it is
+appended rather than at the point a reader tries to interpret it.
+"""
+
+HistoryEntry = tuple[PostingKind, Money]
+"""One row of an account's audit trail: the operation, and the magnitude it moved."""
 
 
 class InsufficientFunds(Exception):
@@ -35,14 +50,14 @@ def _require_positive(amount: Money, operation: str) -> None:
 
 
 class Account:
-    def __init__(self, owner, currency="USD"):
-        self.owner = owner
-        self.currency = currency
-        self._balance = Money(0, currency)
-        self._history = []
+    def __init__(self, owner: str, currency: str = "USD") -> None:
+        self.owner: str = owner
+        self.currency: str = currency
+        self._balance: Money = Money(0, currency)
+        self._history: list[HistoryEntry] = []
 
     @property
-    def balance(self):
+    def balance(self) -> Money:
         return self._balance
 
     def deposit(self, amount: Money) -> Money:
@@ -77,5 +92,10 @@ class Account:
         self._history.append(("withdraw", amount))
         return self._balance
 
-    def history(self):
+    def history(self) -> list[HistoryEntry]:
+        """Return a copy of the audit trail, oldest posting first.
+
+        The list is a copy, so mutating it does not disturb the account; the
+        ``Money`` amounts inside it are frozen and need no copying.
+        """
         return list(self._history)
