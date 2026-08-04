@@ -1,0 +1,61 @@
+{
+  "assumptions": [
+    "sei9-accept-terminal-gate",
+    "sei9-warning1-deferred",
+    "sei9-invalidamount-export-override"
+  ],
+  "audit_status": {
+    "build::p1.s1": {
+      "blockers": 0,
+      "codex": "unreachable; fallback auditors, reduced assurance",
+      "cycles": 6,
+      "terminal_clean_gate": "NOT satisfied -- human override",
+      "verdict": "pass-with-findings",
+      "warnings": 1
+    }
+  },
+  "commands_run": [
+    "pytest -q -> 61 passed",
+    "git diff --exit-code 5c28f22 HEAD -- src/ledger/account.py src/ledger/money.py tests/test_account.py tests/test_money.py -> exit 0"
+  ],
+  "content_hash": "sha256:04bfdc312baf6e2baa49e0e1cf295664573fc64a37664e67d1b6388f453899e0",
+  "files_touched": [],
+  "inputs": [
+    "spec::p1.s1",
+    "plan::p1.s1",
+    "arch::p1"
+  ],
+  "lineage_refs": [
+    "0020-BUILD_AUDIT.json"
+  ],
+  "model_used": "human",
+  "next_scope": {},
+  "next_state": "",
+  "ordinal": 21,
+  "outputs": [
+    "src/ledger/ledger.py",
+    "src/ledger/trial_balance.py",
+    "src/ledger/__init__.py",
+    "tests/test_ledger.py",
+    "tests/test_trial_balance.py"
+  ],
+  "phases": [
+    "ledger-core"
+  ],
+  "policy_hash": "sha256:7c190b52cf7ed585",
+  "prev_hash": "sha256:707f7c614b119ab13185d68fa45926d6e7e7af9ab1a78e0a2863b6a760af6043",
+  "resume_hint": "HUMAN ACCEPTED at 0b/1w per docs/questions/SEI-9.md Q1(a). Terminal clean gate overridden, not satisfied. Residual WARNING-1 deferred to a follow-on ticket (Q2 answer (a): narrow the claim, docstrings + pragma only). Do NOT resume more BUILD_AUDIT cycles for SEI-9.",
+  "risks": [
+    "FSM did not traverse AUDITOR_DIRECTED_TRANSCRIPTION, DOCUMENT or COMPLETE: the run terminated at BUILD_AUDIT by human acceptance, not by a structured pass.",
+    "Cross-model independence absent (Codex unreachable all 6 cycles); assurance reduced, compensated by 8 independent fallback auditors."
+  ],
+  "scope": {
+    "phase": "ledger-core",
+    "subphase": "p1.s1",
+    "ticket": "SEI-9"
+  },
+  "state": "BUILD_AUDIT",
+  "status": "halted",
+  "timestamp": "2026-08-04T22:05:26Z",
+  "validation_tier_reached": "tier_5"
+}

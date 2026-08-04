@@ -1,0 +1,18 @@
+{
+  "skill_key": "build_plan_auditor",
+  "key": "012-build_plan_auditor",
+  "request_sha": "ec2956f8515086a4",
+  "reply": {
+    "verdict": "ready",
+    "blockers": 0,
+    "warnings": 0,
+    "notes": 3,
+    "reason": "Cycle-2 re-audit: W1, W2, N1, N2, N3 all genuinely resolved, not reworded. The commit boundary is now explicit and internally consistent across sections 0, 3, 7.0, 7, 7A, 9.4, 9.6 and 10; every Phase-D/E check has a stated pre/post-commit validity and no Definition-of-Done item demands simultaneously-unsatisfiable conditions. Independently re-ran every count and command against the worktree at 657aacf: numstat 19 0, 43 passed via the venv interpreter, 15 def test_, all six static greps line-for-line exact, all five G14 selections exact, both historical G17 command forms exact, and the R16 test's five facts execute true with zero src/ change. All internal cross-references resolve; the section 3 diagram matches the step list. Spec coverage complete with no scope creep; no step directs an edit to any frozen or locked artifact.",
+    "details": [
+      "NOTE 1 (informational): section 1.4's closing enumeration of steps that READ frozen artifacts is accurate but not exhaustive -- G4/G5/G7/G10 also read src/ledger/ledger.py and G6/G8/G9 also read src/ledger/trial_balance.py. Reading is explicitly permitted; the blast-radius claim about writes/edits is unaffected and correct.",
+      "NOTE 2 (informational): the LOCKED spec's gate G7 names 'git diff --stat 5c28f22 HEAD -- src/' then, after the change, 'git diff --stat HEAD~1 HEAD -- src/'. The plan maps this to G17(a) (working-tree form, pre-commit) and G21 (committed form, post-commit), silently substituting for the spec's first command. The substitution is semantically correct and NECESSARY -- the spec's literal first form compares base 5c28f22 to HEAD and is non-empty at 657aacf, so it could never satisfy its own pass condition. Not a coverage gap; recorded because a reader diffing plan against spec will notice.",
+      "NOTE 3 (informational): section 2.2's builder-scoped bullet says '(This is why G18 is a pre-commit-only check)' without naming WHICH form. Section 7.0 and the G18 heading both correctly split it (builder-scoped is pre-commit-only; absolute is valid either side), and the parenthetical sits inside the Builder-scoped subsection, so context disambiguates. No contradiction.",
+      "AUDITOR TRANSPORT DISCLOSURE: engine dispatched subagent_type 'reviewer', which has no shell in this host; verifying runnable commands is the core of this audit, so a FRESH general-purpose agent was used (different instance from cycle 1's auditor and from the plan's author). Author != auditor preserved; the auditor edited nothing."
+    ]
+  }
+}

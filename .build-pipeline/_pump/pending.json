@@ -1,0 +1,44 @@
+{
+  "key": "020-codex_build_audit",
+  "seq": 20,
+  "skill_key": "codex_build_audit",
+  "skill": "build-acceptance-auditor",
+  "subagent_type": "reviewer",
+  "model": "codex",
+  "kind": "auditor",
+  "expects": "audit",
+  "codex": true,
+  "terminal": true,
+  "cycle": 6,
+  "is_fix": false,
+  "role": "adversarial_audit",
+  "assurance": "full",
+  "context": {
+    "arch": "arch::p1",
+    "prd": "prd",
+    "orientation": "prior_work_orientation",
+    "planning": "planning_inputs",
+    "policy": {
+      "family": "general",
+      "assurance": "thin",
+      "validation_tiers": {
+        "default_max_per_loop": "tier_2",
+        "phase_boundary": "tier_4",
+        "release_boundary": "tier_5"
+      },
+      "codex": "final-gate-only",
+      "family_checks": []
+    },
+    "spec": "spec::p1.s1",
+    "plan": "plan::p1.s1",
+    "proof_requirements": [
+      "proof_sufficiency",
+      "invariant_coverage",
+      "negative_path_coverage",
+      "receipt_integrity"
+    ],
+    "theater_detection": true
+  },
+  "prompt": "Act as the `build-acceptance-auditor` skill for FSM state driven by dispatch key `codex_build_audit`.\nAssurance depth: full. Validation tier: tier_5.\nThis is a CROSS-MODEL pass (Codex). If Codex is unreachable, a fresh isolated auditor runs and MUST flag reduced assurance.\nAUDIT PACKET (work ONLY from this; do NOT reload the whole repository): changed artifacts, governing upstream contracts, applicable invariants, receipt obligations, relevant source excerpts, and the active policy \u2014 as provided below.\nPROOF DISCIPLINE (\u00a77) \u2014 explicitly evaluate and report on each: proof_sufficiency, invariant_coverage, negative_path_coverage, receipt_integrity.\nTHEATER = NON-CONFORMING: tests that cannot fail (tautological asserts), or that omit invariant coverage / negative-path coverage / governance-behavior proof, are a BLOCKER (non-conforming implementation) \u2014 never counted as passing evidence.\nAudit packet: {\"arch\": \"arch::p1\", \"orientation\": \"prior_work_orientation\", \"plan\": \"plan::p1.s1\", \"planning\": \"planning_inputs\", \"prd\": \"prd\", \"proof_requirements\": [\"proof_sufficiency\", \"invariant_coverage\", \"negative_path_coverage\", \"receipt_integrity\"], \"spec\": \"spec::p1.s1\", \"theater_detection\": true}\nREPLY CONTRACT \u2014 end with a fenced json block: {\"verdict\": \"...\", \"blockers\": N, \"warnings\": M, \"notes\": K, \"reason\": \"...\", \"details\": [\"verbatim\", ...]}. Warnings/notes MUST be listed verbatim in details, never only counted.",
+  "request_sha": "4bb19c562291e7b8"
+}

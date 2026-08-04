@@ -1,0 +1,22 @@
+{
+  "active_policy": "sha256:7c190b52cf7ed585",
+  "artifact_locations": [],
+  "checkpoint_ref": null,
+  "compact_recommended": false,
+  "context_estimated": true,
+  "context_pct": 11.5,
+  "current_state": "LOAD_POLICY",
+  "next_state": "DETECT",
+  "open_blockers": [],
+  "policy_family": "general",
+  "previous_state": "",
+  "receipt_refs": [],
+  "resolved_blockers": [],
+  "risk_status": "nominal",
+  "schema_version": 2,
+  "seq": 1,
+  "timestamp": "2026-08-04T22:04:14Z",
+  "token_capture_status": null,
+  "token_usage": null,
+  "validation_tier": null
+}

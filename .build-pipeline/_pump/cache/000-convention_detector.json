@@ -1,0 +1,17 @@
+{
+  "skill_key": "convention_detector",
+  "key": "000-convention_detector",
+  "request_sha": "dc21bd2991ca59ac",
+  "reply": {
+    "verdict": "adopt",
+    "blockers": 0,
+    "warnings": 0,
+    "notes": 3,
+    "reason": "Single internally-consistent cohort across every axis the SEI-9 work needs: src/ layout + setuptools + pytest (pyproject.toml), one tests/test_<module>.py per src/ledger/<module>.py, ADRs at docs/decisions/NNNN-kebab-title.md with a fixed section skeleton, escalations at docs/questions/<TICKET-ID>.md, a single root CONTEXT.md glossary, and `pytest -q` as the validation command -- confirmed identically by CLAUDE.md, README.md, pyproject.toml and the committed files. No competing or forked convention anywhere in the repo; phase/subphase and audit-cycle axes do not apply (value: none, confidently). Conform silently to this convention.",
+    "details": [
+      "Minor non-forking drift: src/ledger/account.py's Account.__init__ (account.py:38) lacks type hints while the newer ledger.py/trial_balance.py are fully typed -- consistent with CLAUDE.md's 'type hints on new code' rather than a competing convention.",
+      "Ruflo memory_search/memory_store MCP tools were not available in this run's toolset, so prior-run memory could not be consulted or updated as required by the researcher protocol.",
+      "The git-status snapshot at session start showed .build-pipeline/artifacts/* and .build-pipeline/status/* as deleted, but they were restored from HEAD before this run; this is orchestrator state, not part of the target project's own convention, and does not affect the verdict."
+    ]
+  }
+}

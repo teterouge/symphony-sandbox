@@ -1,0 +1,41 @@
+{
+  "active_policy": "general (codex=final-gate-only)",
+  "assumptions": [
+    "sei9-accept-terminal-gate",
+    "sei9-warning1-deferred",
+    "sei9-invalidamount-export-override"
+  ],
+  "audit_status": {
+    "build::p1.s1": "pass-with-findings 0b/1w (accepted by human)"
+  },
+  "confidence": 0.9,
+  "context": {},
+  "current_blockers": [],
+  "current_state": "BUILD_AUDIT",
+  "glyph": "done",
+  "human_decisions_required": [],
+  "last_completed_state": "BUILD_AUDIT",
+  "next_action": "human merges PR #4; residual WARNING-1 filed as follow-on work",
+  "progress": {},
+  "risks": [
+    "Run terminated at BUILD_AUDIT by human acceptance; the FSM did NOT reach COMPLETE, and DOCUMENT / AUDITOR_DIRECTED_TRANSCRIPTION never ran.",
+    "Codex unreachable throughout: no cross-model independence."
+  ],
+  "run": {
+    "mode": "unattended",
+    "updated": "2026-08-04T22:05:26Z"
+  },
+  "scope": "SEI-9 :: phase ledger-core / subphase p1.s1",
+  "validation_status": {
+    "ac4_frozen_diff": "exit 0",
+    "cold_state": "exit 0",
+    "mutation": "14/14 killed",
+    "pytest": "61 passed"
+  },
+  "work_completed": [
+    "BUILD executed against the locked plan",
+    "BUILD_AUDIT x6 with independent adversarial auditors",
+    "AC1-AC4 verified; 61 tests pass; 14/14 mutants killed",
+    "Human accepted at 0 blockers / 1 warning (Q1(a)); warning deferred to receipt"
+  ]
+}
