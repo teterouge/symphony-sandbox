@@ -1,7 +1,9 @@
+import typing
+
 import pytest
 
 from ledger import Account, Money
-from ledger.account import InsufficientFunds, InvalidAmount
+from ledger.account import HistoryEntry, InsufficientFunds, InvalidAmount
 
 
 def test_deposit():
@@ -93,3 +95,61 @@ def test_money_may_still_hold_negatives():
     to be able to produce a negative difference to be useful at all."""
     assert Money(100).cents == 100
     assert (Money(100) - Money(500)).cents == -400
+
+
+# --- Type hints (SEI-6) ------------------------------------------------------
+#
+# `account.py` uses `from __future__ import annotations`, so every hint is stored
+# as a *string* and is never evaluated at import time. A typo or an undefined
+# name therefore imports and runs perfectly happily and only fails when someone
+# -- a type checker, a docs tool, or a caller using typing.get_type_hints --
+# tries to resolve it. These tests force that resolution.
+
+
+def _hints(member):
+    """Resolved type hints for a method, or for a property's getter."""
+    return typing.get_type_hints(getattr(member, "fget", member))
+
+
+def test_every_annotated_member_resolves():
+    """Every hint on the public surface names something that actually exists."""
+    for name in ["__init__", "deposit", "withdraw", "history", "balance"]:
+        _hints(getattr(Account, name))
+
+
+def test_init_is_fully_annotated():
+    hints = _hints(Account.__init__)
+    assert hints == {"owner": str, "currency": str, "return": type(None)}
+
+
+def test_balance_and_postings_return_money():
+    assert _hints(Account.balance)["return"] is Money
+    for name in ["deposit", "withdraw"]:
+        hints = _hints(getattr(Account, name))
+        assert hints["amount"] is Money
+        assert hints["return"] is Money
+
+
+def test_history_return_is_precise_not_a_bare_list():
+    """The AC: `history()` returns a precise type, not bare `list`."""
+    returns = _hints(Account.history)["return"]
+
+    assert returns is not list, "bare `list` says nothing about what is in it"
+    assert returns == list[HistoryEntry]
+    assert typing.get_args(returns), "the element type must be spelled out"
+
+
+def test_history_entry_matches_what_history_actually_contains():
+    """The annotation is only worth anything if it describes the real values."""
+    kind_hint, money_hint = typing.get_args(HistoryEntry)
+
+    a = Account("red")
+    a.deposit(Money(500))
+    a.withdraw(Money(200))
+
+    kinds = [kind for kind, _ in a.history()]
+    assert kinds == ["deposit", "withdraw"]
+    # Both observed kinds are members of the declared Literal, and the Literal
+    # claims nothing the account cannot actually produce.
+    assert set(kinds) == set(typing.get_args(kind_hint))
+    assert all(isinstance(amount, money_hint) for _, amount in a.history())
