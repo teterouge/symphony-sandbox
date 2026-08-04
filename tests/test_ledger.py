@@ -360,8 +360,11 @@ def test_report_order_ties_broken_alphabetically_within_kind():
 def test_ledger_account_public_surface_cannot_break_invariants():
     """MINOR: `name`/`kind`/`currency` are read-only, like `balance` already
     was, and `history()` hands back a copy -- so nothing reachable through
-    the public surface can reclassify an account after opening or push the
-    ledger out of balance behind `post()`'s back."""
+    `LedgerAccount`'s own attributes can reclassify an account after opening
+    or mutate its recorded history from outside `_apply()`. This test covers
+    only `LedgerAccount`'s public surface, not `Ledger`'s or `Posting`'s --
+    see `test_direction_typo_rejected_...` and
+    `test_currency_reassignment_mid_life_...` below for those."""
     book = Ledger()
     book.open_account("Cash", AccountKind.ASSET)
     cash = _account(book, "Cash")
@@ -415,3 +418,116 @@ def test_same_account_twice_in_one_entry_applies_both_postings():
     rows = book.trial_balance().rows
     assert len(rows) == 2
     assert sum(row.debit.cents - row.credit.cents for row in rows) == 0
+
+
+def test_direction_typo_rejected_without_mutating_state():
+    """BLOCKER 1 regression: `post()` sums debits with
+    `p.direction is Direction.DEBIT` and credits with
+    `p.direction is Direction.CREDIT`. A `direction` that is neither -- e.g.
+    a bare string like `"debit"` instead of `Direction.DEBIT`, the same kind
+    of typo `open_account`'s `AccountKind` isinstance guard already catches
+    for `kind` -- fell into NEITHER total, so `total_debits == total_credits`
+    passed trivially as `0 == 0`. `_apply`'s old else-fallback then treated
+    every non-DEBIT value as a CREDIT, so the entry was accepted and both
+    accounts were debited by mistake, leaving the ledger permanently out of
+    balance. `post()` must reject this with `TypeError` before mutating
+    anything."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    with pytest.raises(TypeError):
+        book.post(
+            "typo'd directions",
+            [
+                Posting("Cash", "debit", Money(10_000)),
+                Posting("Owner's Equity", "credit", Money(10_000)),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_currency_reassignment_mid_life_cannot_desync_apply_loop():
+    """WARNING 2 regression: `Ledger.currency` used to be a plain writable
+    attribute while `LedgerAccount.currency` is a read-only property fixed
+    at `open_account` time. Reassigning `ledger.currency` mid-life decoupled
+    `post()`'s currency-validation pass (which reads the new value) from the
+    currency an already-open account was opened with (which never changes),
+    so `Money.__add__` raised from INSIDE the apply loop -- after some
+    postings had already been applied -- leaving partial state: one account
+    debited with a history row, the other untouched, and the trial balance
+    left out of balance. `Ledger.currency` must be read-only so this
+    desync can no longer happen."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+
+    with pytest.raises(AttributeError):
+        book.currency = "EUR"
+
+    assert book.currency == "USD"
+    cash = _account(book, "Cash")
+    assert cash.balance == Money(0)
+    assert cash.history() == []
+
+
+def test_currency_mismatch_rejected_when_invalid_leg_is_not_first():
+    """GAP-1 (evidence gap, auditor-directed): the existing
+    `test_currency_mismatch_rejected_without_mutating_state` posts EUR on
+    BOTH legs, so deleting the ledger's own currency-validation pass would
+    still pass the suite -- `Money.__add__`'s own currency check happens to
+    raise from inside the apply loop on the *first* posting, before any
+    mutation occurs, masking the missing pass. Here `Cash` posts in the
+    ledger's own USD (its first leg, valid) and only the *second*, non-first
+    leg (`Owner's Equity`) is the mismatched EUR posting, so the ledger's own
+    currency-validation loop -- a separate pass over every posting, run
+    before the apply loop -- is what must raise, with its own message and no
+    partial state."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+    book.open_account("Owner's Equity", AccountKind.EQUITY)
+
+    with pytest.raises(
+        ValueError, match=r"currency mismatch: posting to .* is EUR, ledger is USD"
+    ):
+        book.post(
+            "wrong currency, not first",
+            [
+                Posting("Cash", Direction.DEBIT, Money(100, "USD")),
+                Posting("Owner's Equity", Direction.CREDIT, Money(100, "EUR")),
+            ],
+        )
+
+    cash = _account(book, "Cash")
+    equity = _account(book, "Owner's Equity")
+    assert cash.balance == Money(0)
+    assert equity.balance == Money(0)
+    assert cash.history() == []
+    assert equity.history() == []
+    assert book.trial_balance().is_balanced
+
+
+def test_zero_postings_rejected():
+    """GAP-2 (evidence gap, auditor-directed): the existing
+    `test_fewer_than_two_postings_rejected_without_mutating_state` posts a
+    single posting, which the debits-!=-credits pass would also reject with
+    the SAME `UnbalancedEntry` type -- so deleting the `len(postings) < 2`
+    guard specifically would still pass the suite, and `post("empty", [])`
+    would then succeed (an empty sum of debits trivially equals an empty sum
+    of credits: `0 == 0`). An entry with zero postings must still be refused
+    by the `len(postings) < 2` guard, with no state change."""
+    book = Ledger()
+    book.open_account("Cash", AccountKind.ASSET)
+
+    with pytest.raises(UnbalancedEntry):
+        book.post("empty", [])
+
+    cash = _account(book, "Cash")
+    assert cash.balance == Money(0)
+    assert cash.history() == []

@@ -122,8 +122,19 @@ class LedgerAccount:
     def _apply(self, direction: Direction, amount: Money) -> None:
         """Apply one already-validated posting. Not part of the public API --
         callers go through `Ledger.post()`, which validates the whole entry
-        first so this never runs on a partially-valid entry."""
-        signed = amount if direction is Direction.DEBIT else Money(-amount.cents, amount.currency)
+        first so this never runs on a partially-valid entry.
+
+        `direction` must already be a `Direction` member -- `post()` checks
+        this before mutating anything -- so the sign mapping below is total
+        over `Direction` with no fallback branch: there is no third case
+        that could be silently coerced into a credit.
+        """
+        if direction is Direction.DEBIT:
+            signed = amount
+        elif direction is Direction.CREDIT:
+            signed = Money(-amount.cents, amount.currency)
+        else:  # pragma: no cover - unreachable, see docstring above
+            raise TypeError(f"direction must be a Direction, got {direction!r}")
         self._balance = self._balance + signed
         self._history.append((direction, amount))
 
@@ -132,8 +143,12 @@ class Ledger:
     """A chart of accounts plus a journal, enforcing double-entry balance."""
 
     def __init__(self, currency: str = "USD") -> None:
-        self.currency = currency
+        self._currency = currency
         self._accounts: dict[str, LedgerAccount] = {}
+
+    @property
+    def currency(self) -> str:
+        return self._currency
 
     def open_account(self, name: str, kind: AccountKind) -> LedgerAccount:
         """Open a new named account with the given classification.
@@ -163,14 +178,20 @@ class Ledger:
         """Post a balanced journal entry.
 
         Validates the entire entry before mutating anything, in this order:
-        at least two postings; every amount strictly positive; every named
-        account already open; every currency matches the ledger's; total
-        debits equal total credits. Only after all five pass does it apply
-        the postings, so a rejected entry leaves every balance and every
-        history byte-identical to before the call.
+        at least two postings; every direction a genuine `Direction` member;
+        every amount strictly positive; every named account already open;
+        every currency matches the ledger's; total debits equal total
+        credits. Only after all six pass does it apply the postings, so a
+        rejected entry leaves every balance and every history
+        byte-identical to before the call.
 
         Raises:
             UnbalancedEntry: fewer than two postings, or debits != credits.
+            TypeError: any posting's direction is not a `Direction` member --
+                this is what makes a typo like `Posting("Cash", "debit", ...)`
+                fail loudly here instead of silently falling out of both the
+                debit and credit totals (which would let `0 == 0` pass a
+                journal entry that is not actually balanced at all).
             InvalidAmount: any posting's amount is not strictly positive.
             UnknownAccount: any posting names an account that is not open.
             ValueError: any posting's currency does not match the ledger's.
@@ -179,6 +200,13 @@ class Ledger:
 
         if len(postings) < 2:
             raise UnbalancedEntry("a journal entry needs at least two postings")
+
+        for posting in postings:
+            if not isinstance(posting.direction, Direction):
+                raise TypeError(
+                    f"posting to {posting.account!r} requires a Direction, "
+                    f"got {posting.direction!r}"
+                )
 
         for posting in postings:
             if posting.amount.cents <= 0:
