@@ -1,0 +1,33 @@
+{
+  "assumptions": [],
+  "audit_status": {},
+  "commands_run": [],
+  "content_hash": "sha256:84262609781344cf43ef3e6536063211d3113d1e40cad9a284d37abab41d1815",
+  "files_touched": [],
+  "inputs": [],
+  "lineage_refs": [],
+  "model_used": null,
+  "next_scope": {
+    "phase_name": "ledger-core",
+    "subphase": 1
+  },
+  "next_state": "SPEC",
+  "ordinal": 19,
+  "outputs": [
+    "arch::p1"
+  ],
+  "phases": [],
+  "policy_hash": "sha256:7c190b52cf7ed585",
+  "prev_hash": "sha256:38acf57ec6fa4af589a5e78dce5d3955cbf676eae7b161e2873d3ffaa432feee",
+  "resume_hint": "",
+  "risks": [],
+  "scope": {
+    "n_subphases": 1,
+    "phase": 1,
+    "phase_name": "ledger-core"
+  },
+  "state": "PHASE_ARCH",
+  "status": "advanced",
+  "timestamp": "2026-08-04T22:04:14Z",
+  "validation_tier_reached": null
+}
