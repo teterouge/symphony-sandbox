@@ -50,3 +50,22 @@ edited or deleted; a mistake is corrected by a **Reversal**, not by rewriting th
 : The condition where a debit would exceed the available balance. Distinct from an invalid
 **Amount** — one means "you may not take that much", the other means "that is not a
 quantity of money you can post at all".
+
+## Trial balance
+
+**Trial balance**
+: A point-in-time listing of every account's balance, split into debit and credit columns,
+together with the totals of each. Balances when the two totals agree. Established by
+[ADR 0002](docs/decisions/0002-trial-balance-return-shape.md).
+
+**Account kind / classification**
+: What an account *is* — asset, liability, equity, income, or expense — as distinct from
+what it is named. It determines report order.
+
+**Report order**
+: The order accounts appear in a trial balance, derived from account classification.
+It is never the order postings happened to arrive in.
+
+**Out of balance**
+: The condition where total debits and total credits disagree. Detecting it is the trial
+balance's reason to exist, so reporting it is never opt-in.

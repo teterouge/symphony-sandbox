@@ -56,6 +56,9 @@ class TrialBalance:
         raise KeyError(account)
 
     def to_dict(self) -> dict:
+        """The prototype's JSON-export shape, lifted as-is under ADR 0002's
+        "lift `TrialBalance`/`TrialBalanceRow`" instruction. Not one of ADR
+        0002's six required surface members."""
         return {
             "currency": self.currency,
             "balanced": self.is_balanced,

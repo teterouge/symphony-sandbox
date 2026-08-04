@@ -1,7 +1,9 @@
 """The double-entry `Ledger` aggregate.
 
-Design decisions are recorded in ``.build-pipeline/subphase-p1s1.md`` and are
-settled, not re-openable here. In short:
+Design decisions are recorded in
+``docs/decisions/0001-non-positive-amounts.md`` and
+``docs/decisions/0002-trial-balance-return-shape.md`` and are settled, not
+re-openable here. In short:
 
 * An entry is a memo plus two or more unsigned, directed postings
   (``docs/decisions/0001-non-positive-amounts.md``: an amount is always a

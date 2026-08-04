@@ -1,0 +1,28 @@
+{
+  "active_policy": "general (codex=final-gate-only)",
+  "assumptions": [],
+  "audit_status": {},
+  "confidence": 1.0,
+  "context": {
+    "estimated": true,
+    "pause_pct": 80.0,
+    "pct": 11.5,
+    "recommendation": null,
+    "threshold_pct": 65.0
+  },
+  "current_blockers": [],
+  "current_state": "LOAD_POLICY",
+  "glyph": "running",
+  "human_decisions_required": [],
+  "last_completed_state": "",
+  "next_action": "DETECT",
+  "progress": {},
+  "risks": [],
+  "run": {
+    "mode": "unattended",
+    "updated": "2026-08-04T00:13:25Z"
+  },
+  "scope": "",
+  "validation_status": {},
+  "work_completed": []
+}
